@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.1] - 2026-12-16
+
 ### Added
 - Initial repository setup, MIT license, and technical specification (`plano.md`).
 - Tauri v2 desktop application scaffold with React, TypeScript, Tailwind CSS v4, and Lucide icons.
