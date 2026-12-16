@@ -8,7 +8,7 @@ use tokio::sync::{broadcast, Mutex};
 use crate::core::protocol::{
     build_activate_features_command, build_enable_features_command, build_player_led_command,
     JoyConSide, JOYCON2_CMD_RESPONSE_UUID, JOYCON2_INPUT_UUID, JOYCON2_OUTPUT_UUID,
-    JOYCON2_SERVICE_UUID, NINTENDO_MANUFACTURER_ID,
+    JOYCON2_RUMBLE_RIGHT_UUID, JOYCON2_RUMBLE_UUID, JOYCON2_SERVICE_UUID, NINTENDO_MANUFACTURER_ID,
 };
 use crate::transport::{
     DiscoveredDevice, JoyConTransport, TransportError, TransportEvent, TransportMode,
@@ -50,6 +50,7 @@ struct BleSideSession {
     _cmd_resp_char: Option<(GattCharacteristic, EventRegistrationToken)>,
     input_char: GattCharacteristic,
     output_char: GattCharacteristic,
+    rumble_char: Option<GattCharacteristic>,
     value_changed_token: EventRegistrationToken,
     status_changed_token: EventRegistrationToken,
 }
@@ -352,9 +353,12 @@ impl JoyConTransport for WinRtBleTransport {
             let input_guid = uuid_to_guid(JOYCON2_INPUT_UUID);
             let output_guid = uuid_to_guid(JOYCON2_OUTPUT_UUID);
             let cmd_resp_guid = uuid_to_guid(JOYCON2_CMD_RESPONSE_UUID);
+            let rumble_guid = uuid_to_guid(JOYCON2_RUMBLE_UUID);
+            let rumble_right_guid = uuid_to_guid(JOYCON2_RUMBLE_RIGHT_UUID);
             let mut input_char = None;
             let mut output_char = None;
             let mut cmd_resp_char = None;
+            let mut rumble_char = None;
 
             for i in 0..chars.Size().unwrap_or(0) {
                 if let Ok(ch) = chars.GetAt(i) {
@@ -365,6 +369,8 @@ impl JoyConTransport for WinRtBleTransport {
                             output_char = Some(ch);
                         } else if uuid == cmd_resp_guid {
                             cmd_resp_char = Some(ch);
+                        } else if uuid == rumble_guid || uuid == rumble_right_guid {
+                            rumble_char = Some(ch);
                         }
                     }
                 }
@@ -518,6 +524,7 @@ impl JoyConTransport for WinRtBleTransport {
                 _cmd_resp_char: cmd_resp_handle,
                 input_char,
                 output_char,
+                rumble_char,
                 value_changed_token,
                 status_changed_token,
             })
@@ -615,6 +622,28 @@ impl JoyConTransport for WinRtBleTransport {
 
     #[cfg(not(windows))]
     async fn send_command(&self, side: JoyConSide, _payload: &[u8]) -> Result<(), TransportError> {
+        Err(TransportError::NotConnected(side))
+    }
+
+    #[cfg(windows)]
+    async fn send_rumble(&self, side: JoyConSide, payload: &[u8]) -> Result<(), TransportError> {
+        let rumble_char = {
+            let sessions = self.sessions.lock().await;
+            sessions
+                .get(&side)
+                .and_then(|s| s.rumble_char.clone())
+                .ok_or(TransportError::NotConnected(side))?
+        };
+        let bytes = payload.to_vec();
+        tokio::task::spawn_blocking(move || {
+            write_characteristic_without_response(&rumble_char, &bytes)
+        })
+        .await
+        .map_err(|e| TransportError::WriteFailed(e.to_string()))?
+    }
+
+    #[cfg(not(windows))]
+    async fn send_rumble(&self, side: JoyConSide, _payload: &[u8]) -> Result<(), TransportError> {
         Err(TransportError::NotConnected(side))
     }
 

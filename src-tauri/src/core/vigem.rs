@@ -1,9 +1,17 @@
 use thiserror::Error;
+use tokio::sync::watch;
 
 use crate::core::merger::XInputState;
 
 /// Official ViGEmBus driver release URL shown when the driver is missing on Windows.
 pub const VIGEMBUS_DOWNLOAD_URL: &str = "https://github.com/nefarius/ViGEmBus/releases/latest";
+
+/// Xbox 360 vibration motor intensities received from Windows games via ViGEmBus.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RumbleMotors {
+    pub large_motor: u8,
+    pub small_motor: u8,
+}
 
 #[derive(Debug, Error)]
 pub enum VigemError {
@@ -23,7 +31,7 @@ mod platform {
     }
 
     impl VirtualXbox360 {
-        pub fn connect() -> Result<Self, VigemError> {
+        pub fn connect(rumble_tx: watch::Sender<RumbleMotors>) -> Result<Self, VigemError> {
             let client =
                 Client::connect().map_err(|e| VigemError::DriverUnavailable(e.to_string()))?;
             let mut target = Xbox360Wired::new(client, TargetId::XBOX360_WIRED);
@@ -33,6 +41,17 @@ mod platform {
             target
                 .wait_ready()
                 .map_err(|e| VigemError::DriverUnavailable(e.to_string()))?;
+
+            // Forward Xbox 360 motor vibration notifications from Windows games to Joy-Con 2 rumble pump
+            if let Ok(reqn) = target.request_notification() {
+                reqn.spawn_thread(move |_reqn, notif| {
+                    let _ = rumble_tx.send(RumbleMotors {
+                        large_motor: notif.large_motor,
+                        small_motor: notif.small_motor,
+                    });
+                });
+            }
+
             Ok(Self { target })
         }
 
@@ -112,7 +131,7 @@ mod platform {
     pub struct VirtualXbox360;
 
     impl VirtualXbox360 {
-        pub fn connect() -> Result<Self, VigemError> {
+        pub fn connect(_rumble_tx: watch::Sender<RumbleMotors>) -> Result<Self, VigemError> {
             Err(VigemError::DriverUnavailable(
                 "ViGEmBus is only supported on Windows".to_string(),
             ))

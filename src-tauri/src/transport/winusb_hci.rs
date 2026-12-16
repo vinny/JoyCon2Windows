@@ -12,7 +12,7 @@ use uuid::Uuid;
 use crate::core::protocol::{
     build_activate_features_command, build_enable_features_command, build_player_led_command,
     JoyConSide, JOYCON2_CMD_RESPONSE_UUID, JOYCON2_INPUT_UUID, JOYCON2_OUTPUT_UUID,
-    NINTENDO_MANUFACTURER_ID,
+    JOYCON2_RUMBLE_RIGHT_UUID, JOYCON2_RUMBLE_UUID, NINTENDO_MANUFACTURER_ID,
 };
 use crate::transport::{
     DiscoveredDevice, JoyConTransport, TransportError, TransportEvent, TransportMode,
@@ -267,7 +267,10 @@ struct UsbEndpoints {
 struct HciSideHandle {
     conn_handle: u16,
     output_att_handle: u16,
+    rumble_att_handle: Option<u16>,
 }
+
+type PendingConnWaiter = (u64, oneshot::Sender<Result<u16, String>>);
 
 struct HciRuntime {
     interface: nusb::Interface,
@@ -277,7 +280,7 @@ struct HciRuntime {
 /// Shared synchronization state between background USB reader loops and `scan`/`connect` calls.
 struct HciShared {
     scan_results: StdMutex<Option<HashMap<u64, DiscoveredDevice>>>,
-    pending_conn: StdMutex<Option<(u64, oneshot::Sender<Result<u16, String>>)>>,
+    pending_conn: StdMutex<Option<PendingConnWaiter>>,
     pending_att: StdMutex<HashMap<u16, oneshot::Sender<Vec<u8>>>>,
     handles: StdMutex<HashMap<JoyConSide, HciSideHandle>>,
     conn_to_side: StdMutex<HashMap<u16, (JoyConSide, u16)>>,
@@ -449,13 +452,13 @@ impl WinUsbHciTransport {
         }
     }
 
-    /// Discovers Joy-Con 2 GATT handles (`input`, `output`, `cmd_resp`) and enables Notify CCCDs.
+    /// Discovers Joy-Con 2 GATT handles (`input`, `output`, `rumble`, `cmd_resp`) and enables Notify CCCDs.
     async fn discover_and_init_gatt(
         &self,
         iface: &nusb::Interface,
         bulk_out: u8,
         conn_handle: u16,
-    ) -> Result<(u16, u16), TransportError> {
+    ) -> Result<(u16, u16, Option<u16>), TransportError> {
         // 1) Request MTU 247 so 63-byte input reports arrive unfragmented in one notification
         let mtu_req = [ATT_OP_EXCHANGE_MTU_REQ, 0xF7, 0x00];
         let _ = self.att_roundtrip(iface, bulk_out, conn_handle, &mtu_req).await;
@@ -464,6 +467,7 @@ impl WinUsbHciTransport {
         let mut start_handle: u16 = 0x0001;
         let mut input_handle: Option<u16> = None;
         let mut output_handle: Option<u16> = None;
+        let mut rumble_handle: Option<u16> = None;
         let mut cmd_resp_handle: Option<u16> = None;
 
         while start_handle < 0xFFFF {
@@ -498,10 +502,12 @@ impl WinUsbHciTransport {
                     output_handle = Some(val_handle);
                 } else if uuid == JOYCON2_CMD_RESPONSE_UUID {
                     cmd_resp_handle = Some(val_handle);
+                } else if uuid == JOYCON2_RUMBLE_UUID || uuid == JOYCON2_RUMBLE_RIGHT_UUID {
+                    rumble_handle = Some(val_handle);
                 }
             }
 
-            if last_decl == 0 || last_decl >= 0xFFFF {
+            if last_decl == 0 || last_decl == 0xFFFF {
                 break;
             }
             start_handle = last_decl.saturating_add(1);
@@ -548,7 +554,7 @@ impl WinUsbHciTransport {
             .bulk_out(bulk_out, build_acl_att_write_cmd(conn_handle, output_att, &act_cmd))
             .await;
 
-        Ok((input_att, output_att))
+        Ok((input_att, output_att, rumble_handle))
     }
 
     async fn find_cccd_handle(
@@ -888,7 +894,7 @@ impl JoyConTransport for WinUsbHciTransport {
             }
         };
 
-        let (input_att_handle, output_att_handle) = self
+        let (input_att_handle, output_att_handle, rumble_att_handle) = self
             .discover_and_init_gatt(&iface, eps.bulk_out, conn_handle)
             .await?;
 
@@ -898,6 +904,7 @@ impl JoyConTransport for WinUsbHciTransport {
                 HciSideHandle {
                     conn_handle,
                     output_att_handle,
+                    rumble_att_handle,
                 },
             );
         }
@@ -956,6 +963,28 @@ impl JoyConTransport for WinUsbHciTransport {
             .await
             .into_result()
             .map_err(|e| TransportError::WriteFailed(format!("WinUSB ACL write failed: {e}")))?;
+        Ok(())
+    }
+
+    async fn send_rumble(&self, side: JoyConSide, payload: &[u8]) -> Result<(), TransportError> {
+        let (iface, eps) = self.ensure_runtime().await?;
+        let (conn_handle, rumble_att_handle) = self
+            .shared
+            .handles
+            .lock()
+            .ok()
+            .and_then(|map| {
+                map.get(&side)
+                    .and_then(|h| h.rumble_att_handle.map(|rh| (h.conn_handle, rh)))
+            })
+            .ok_or(TransportError::NotConnected(side))?;
+
+        let acl = build_acl_att_write_cmd(conn_handle, rumble_att_handle, payload);
+        iface
+            .bulk_out(eps.bulk_out, acl)
+            .await
+            .into_result()
+            .map_err(|e| TransportError::WriteFailed(format!("WinUSB rumble write failed: {e}")))?;
         Ok(())
     }
 

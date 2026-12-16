@@ -12,6 +12,7 @@ import {
   RotateCcw,
   Sliders,
   Usb,
+  Vibrate,
   X,
 } from "lucide-react";
 import type { AppStatus, TransportMode, WinUsbDongleInfo } from "../types";
@@ -23,6 +24,8 @@ interface SettingsDrawerProps {
   autostart: boolean;
   onToggleAutostart: (next: boolean) => void;
   onToggleMinimizeToTray: (next: boolean) => void;
+  onToggleRumble: (next: boolean) => void;
+  onTestRumble: () => void;
   onChangeTransport: (mode: TransportMode) => void;
   onChangeDeadzone: (value: number) => void;
   onChangeInactivity: (minutes: number) => void;
@@ -42,6 +45,8 @@ export function SettingsDrawer({
   autostart,
   onToggleAutostart,
   onToggleMinimizeToTray,
+  onToggleRumble,
+  onTestRumble,
   onChangeTransport,
   onChangeDeadzone,
   onChangeInactivity,
@@ -165,6 +170,30 @@ export function SettingsDrawer({
                 className="h-4 w-4 accent-[#22d3ee]"
               />
             </label>
+
+            <div className="flex items-center justify-between rounded-md border border-[#242830] bg-[#17191d] px-3.5 py-2.5">
+              <label className="flex cursor-pointer items-center gap-2 text-[13px] text-[#edeef0]">
+                <Vibrate className="h-3.5 w-3.5 text-[#9298a4]" />
+                <span>Vibration (HD Rumble)</span>
+              </label>
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  disabled={!status.rumble_enabled || (!status.left.connected && !status.right.connected)}
+                  onClick={onTestRumble}
+                  className="rounded border border-[#2f343f] bg-[#20242c] px-2 py-0.5 font-mono-tech text-[10px] text-[#c7cbd4] hover:bg-[#2a2f39] hover:text-[#edeef0] disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  Test
+                </button>
+                <input
+                  type="checkbox"
+                  checked={status.rumble_enabled}
+                  onChange={(e) => onToggleRumble(e.target.checked)}
+                  className="h-4 w-4 accent-[#22d3ee]"
+                  aria-label="Enable vibration"
+                />
+              </div>
+            </div>
           </div>
 
           {/* Transport mode */}
@@ -467,6 +496,10 @@ export function SettingsDrawer({
                 aria-label="Analog stick deadzone"
               />
             </div>
+            <p className="text-[11px] leading-relaxed text-[#767c89]">
+              Adjusts the neutral center zone to filter stick drift. Higher values prevent
+              accidental movement; lower values increase fine sensitivity (recommended: 8%).
+            </p>
           </div>
 
           {/* Inactivity auto-sleep */}

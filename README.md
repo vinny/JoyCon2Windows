@@ -22,6 +22,7 @@ JoyCon2Windows connects a pair of Nintendo Switch 2 Joy-Con 2 controllers (Left 
 - **Single-side disconnect recovery:** If one Joy-Con drops out, only its inputs are zeroed while the virtual Xbox 360 controller stays active and attempts to reconnect in the background.
 - **System tray and power controls:** Runs in the Windows system tray with battery tooltips, supports launching at Windows startup, includes an inactivity sleep timer, and can put both controllers to sleep from the app or tray menu.
 - **Stick calibration and deadzone:** Automatic center capture on connect, dynamic travel bounds, and an adjustable 0%–20% radial deadzone.
+- **Vibration (HD Rumble):** Forwards Xbox 360 vibration from games via `ViGEmBus` to both Joy-Con 2 controllers, with an on/off toggle and built-in test pulse in Settings.
 
 ## Requirements
 

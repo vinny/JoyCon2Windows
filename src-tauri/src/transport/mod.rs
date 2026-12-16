@@ -132,5 +132,7 @@ pub trait JoyConTransport: Send + Sync {
 
     async fn send_command(&self, side: JoyConSide, payload: &[u8]) -> Result<(), TransportError>;
 
+    async fn send_rumble(&self, side: JoyConSide, payload: &[u8]) -> Result<(), TransportError>;
+
     fn subscribe_events(&self) -> broadcast::Receiver<TransportEvent>;
 }

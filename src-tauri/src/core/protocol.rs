@@ -8,6 +8,9 @@ pub const JOYCON2_SERVICE_UUID_STR: &str = "ab7de9be-89fe-49ad-828f-118f09df7fd0
 pub const JOYCON2_OUTPUT_UUID_STR: &str = "649d4ac9-8eb7-4e6c-af44-1ea54fe5f005";
 /// Command Response characteristic UUID (Notify).
 pub const JOYCON2_CMD_RESPONSE_UUID_STR: &str = "c765a961-d9d8-4d36-a20a-5315b111836a";
+/// Output / Vibration (HD Rumble) characteristic UUIDs (Write Without Response).
+pub const JOYCON2_RUMBLE_UUID_STR: &str = "289326cb-a471-485d-a8f4-240c14f18241";
+pub const JOYCON2_RUMBLE_RIGHT_UUID_STR: &str = "fa19b0fb-cd1f-46a7-84a1-bbb09e00c149";
 /// Input Report characteristic UUID (Read, Notify).
 pub const JOYCON2_INPUT_UUID_STR: &str = "ab7de9be-89fe-49ad-828f-118f09df7fd2";
 
@@ -15,6 +18,9 @@ pub const JOYCON2_SERVICE_UUID: Uuid = Uuid::from_u128(0xab7de9be_89fe_49ad_828f
 pub const JOYCON2_OUTPUT_UUID: Uuid = Uuid::from_u128(0x649d4ac9_8eb7_4e6c_af44_1ea54fe5f005);
 pub const JOYCON2_CMD_RESPONSE_UUID: Uuid =
     Uuid::from_u128(0xc765a961_d9d8_4d36_a20a_5315b111836a);
+pub const JOYCON2_RUMBLE_UUID: Uuid = Uuid::from_u128(0x289326cb_a471_485d_a8f4_240c14f18241);
+pub const JOYCON2_RUMBLE_RIGHT_UUID: Uuid =
+    Uuid::from_u128(0xfa19b0fb_cd1f_46a7_84a1_bbb09e00c149);
 pub const JOYCON2_INPUT_UUID: Uuid = Uuid::from_u128(0xab7de9be_89fe_49ad_828f_118f09df7fd2);
 
 /// Nintendo Co., Ltd. Bluetooth SIG Company Identifier (0x0553).
@@ -304,6 +310,44 @@ pub fn build_player_led_command(led_mask: u8) -> Vec<u8> {
     )
 }
 
+/// Builds a 17-byte Joy-Con 2 BLE HD Rumble packet (`0x00` + 16-byte actuator block).
+///
+/// - `low_intensity` (`0..=255`): low-band heavy motor intensity (Xbox large motor).
+/// - `high_intensity` (`0..=255`): high-band crisp motor intensity (Xbox small motor).
+/// - `seq`: 4-bit rolling sequence counter (`0..=15`).
+pub fn build_rumble_packet(low_intensity: u8, high_intensity: u8, seq: u8) -> [u8; 17] {
+    let mut pkt = [0u8; 17];
+    // Byte 0: BLE report ID / padding (0x00)
+    pkt[0] = 0x00;
+
+    if low_intensity == 0 && high_intensity == 0 {
+        // Neutral / stop packet: 1 empty sample
+        pkt[1] = 0x50 | (seq & 0x0F);
+        return pkt;
+    }
+
+    // Header: 0x40 | (3 samples << 4) | seq = 0x70 | (seq & 0x0F)
+    pkt[1] = 0x70 | (seq & 0x0F);
+
+    // Encode 10-bit Low Band (freq ~160 Hz -> 0x100) + 10-bit High Band (freq ~320 Hz -> 0x180)
+    let low_freq: u64 = if low_intensity > 0 { 0x100 } else { 0 };
+    let low_amp: u64 = (u64::from(low_intensity) * 1023) / 255;
+    let high_freq: u64 = if high_intensity > 0 { 0x180 } else { 0 };
+    let high_amp: u64 = (u64::from(high_intensity) * 1023) / 255;
+
+    let packed_40bit: u64 = (low_freq & 0x3FF)
+        | ((low_amp & 0x3FF) << 10)
+        | ((high_freq & 0x3FF) << 20)
+        | ((high_amp & 0x3FF) << 30);
+    let sample = packed_40bit.to_le_bytes();
+
+    // Repeat the 5-byte sample across all 3 sample slots (bytes 2..=16) for smooth continuous vibration
+    pkt[2..7].copy_from_slice(&sample[..5]);
+    pkt[7..12].copy_from_slice(&sample[..5]);
+    pkt[12..17].copy_from_slice(&sample[..5]);
+    pkt
+}
+
 /// Builds the subcommand that puts the Joy-Con 2 into low-power Sleep mode.
 pub fn build_sleep_command() -> Vec<u8> {
     build_subcommand(CMD_POWER, SUBCMD_SLEEP, &[0x00])
@@ -407,6 +451,21 @@ mod tests {
             sleep,
             vec![0x01, 0x91, 0x01, 0x06, 0x00, 0x01, 0x00, 0x00, 0x00]
         );
+    }
+
+    #[test]
+    fn builds_rumble_active_and_neutral_packets() {
+        let stop = build_rumble_packet(0, 0, 3);
+        assert_eq!(stop[0], 0x00);
+        assert_eq!(stop[1], 0x53);
+        assert!(stop[2..].iter().all(|&b| b == 0));
+
+        let active = build_rumble_packet(255, 128, 5);
+        assert_eq!(active[0], 0x00);
+        assert_eq!(active[1], 0x75);
+        assert_eq!(&active[2..7], &active[7..12]);
+        assert_eq!(&active[7..12], &active[12..17]);
+        assert!(active[2..7].iter().any(|&b| b != 0));
     }
 
     #[test]

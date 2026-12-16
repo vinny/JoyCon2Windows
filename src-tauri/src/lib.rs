@@ -11,10 +11,12 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Manager, WindowEvent};
 use tauri_plugin_autostart::MacosLauncher;
 use tokio::sync::broadcast::error::RecvError;
+use tokio::sync::watch;
 
 use crate::commands::SharedAppState;
 use crate::core::merger::XInputState;
-use crate::core::protocol::{parse_input_report, JoyConSide};
+use crate::core::protocol::{build_rumble_packet, parse_input_report, JoyConSide};
+use crate::core::vigem::RumbleMotors;
 use crate::transport::{JoyConTransport, TransportEvent};
 
 /// Subscribes to a transport's event stream, feeding 63-byte packets into `ControllerMerger`
@@ -141,6 +143,66 @@ pub fn spawn_transport_listener(
     });
 }
 
+fn spawn_rumble_pump(state: Arc<SharedAppState>, mut rumble_rx: watch::Receiver<RumbleMotors>) {
+    tauri::async_runtime::spawn(async move {
+        let mut seq: u8 = 0;
+        let mut was_active = false;
+        let mut tick = tokio::time::interval(Duration::from_millis(40));
+
+        loop {
+            tokio::select! {
+                changed = rumble_rx.changed() => {
+                    if changed.is_err() {
+                        break;
+                    }
+                }
+                _ = tick.tick() => {}
+            }
+
+            let motors = *rumble_rx.borrow();
+            let enabled = state.rumble_enabled.load(Ordering::Relaxed);
+            let active = enabled && (motors.large_motor > 0 || motors.small_motor > 0);
+
+            if !active && !was_active {
+                continue;
+            }
+            was_active = active;
+
+            let transport = state.transport.lock().await.clone();
+            seq = (seq + 1) & 0x0F;
+
+            let (left_connected, right_connected) = state
+                .merger
+                .lock()
+                .map(|m| {
+                    (
+                        m.is_connected(JoyConSide::Left),
+                        m.is_connected(JoyConSide::Right),
+                    )
+                })
+                .unwrap_or((false, false));
+
+            if left_connected {
+                let pkt = if active {
+                    build_rumble_packet(motors.large_motor, motors.small_motor / 2, seq)
+                } else {
+                    build_rumble_packet(0, 0, seq)
+                };
+                let _ = transport.send_rumble(JoyConSide::Left, &pkt).await;
+            }
+
+            if right_connected {
+                let pkt = if active {
+                    build_rumble_packet(motors.large_motor / 2, motors.small_motor, seq)
+                } else {
+                    build_rumble_packet(0, 0, seq)
+                };
+                let _ = transport.send_rumble(JoyConSide::Right, &pkt).await;
+            }
+        }
+    });
+}
+
 fn spawn_inactivity_monitor(app: AppHandle, state: Arc<SharedAppState>) {
     tauri::async_runtime::spawn(async move {
         let mut interval = tokio::time::interval(Duration::from_secs(30));
@@ -223,7 +285,8 @@ fn setup_system_tray(app: &tauri::App) -> tauri::Result<()> {
 pub fn run() {
     env_logger::init();
 
-    let shared_state = Arc::new(SharedAppState::new());
+    let (state_inner, rumble_rx) = SharedAppState::new();
+    let shared_state = Arc::new(state_inner);
 
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -260,6 +323,7 @@ pub fn run() {
                 Arc::clone(&shared_state),
                 initial_transport,
             );
+            spawn_rumble_pump(Arc::clone(&shared_state), rumble_rx);
             spawn_inactivity_monitor(app_handle, Arc::clone(&shared_state));
 
             Ok(())
@@ -281,6 +345,8 @@ pub fn run() {
             commands::set_deadzone,
             commands::set_inactivity_timeout,
             commands::set_minimize_to_tray,
+            commands::set_rumble_enabled,
+            commands::test_rumble,
             commands::set_transport_mode,
             commands::sleep_controllers,
             commands::list_winusb_dongles,

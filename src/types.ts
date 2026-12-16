@@ -18,6 +18,7 @@ export interface AppStatus {
   deadzone_percent: number;
   inactivity_minutes: number;
   minimize_to_tray: boolean;
+  rumble_enabled: boolean;
   vigem_installed: boolean;
   vigem_download_url: string;
   scanning: boolean;
@@ -38,4 +39,5 @@ export interface PersistedPrefs {
   deadzone_percent: number;
   inactivity_minutes: number;
   minimize_to_tray: boolean;
+  rumble_enabled: boolean;
 }

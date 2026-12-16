@@ -34,6 +34,7 @@ const INITIAL_STATUS: AppStatus = {
   deadzone_percent: 8,
   inactivity_minutes: 15,
   minimize_to_tray: true,
+  rumble_enabled: true,
   vigem_installed: true,
   vigem_download_url: "https://github.com/nefarius/ViGEmBus/releases/latest",
   scanning: false,
@@ -139,6 +140,24 @@ export function App() {
     try {
       await invoke("set_minimize_to_tray", { enabled: minimize_to_tray });
       await savePreferences({ minimize_to_tray });
+    } catch {
+      // Ignore outside Tauri
+    }
+  };
+
+  const handleRumbleChange = async (rumble_enabled: boolean) => {
+    setStatus((prev) => ({ ...prev, rumble_enabled }));
+    try {
+      await invoke("set_rumble_enabled", { enabled: rumble_enabled });
+      await savePreferences({ rumble_enabled });
+    } catch {
+      // Ignore outside Tauri
+    }
+  };
+
+  const handleTestRumble = async () => {
+    try {
+      await invoke("test_rumble");
     } catch {
       // Ignore outside Tauri
     }
@@ -340,6 +359,8 @@ export function App() {
         autostart={autostart}
         onToggleAutostart={(next) => void handleToggleAutostart(next)}
         onToggleMinimizeToTray={(next) => void handleMinimizeToTrayChange(next)}
+        onToggleRumble={(next) => void handleRumbleChange(next)}
+        onTestRumble={() => void handleTestRumble()}
         onChangeTransport={(mode) => void handleTransportChange(mode)}
         onChangeDeadzone={(val) => void handleDeadzoneChange(val)}
         onChangeInactivity={(mins) => void handleInactivityChange(mins)}

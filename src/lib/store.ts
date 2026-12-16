@@ -10,6 +10,7 @@ const DEFAULT_PREFS: PersistedPrefs = {
   deadzone_percent: 8,
   inactivity_minutes: 15,
   minimize_to_tray: true,
+  rumble_enabled: true,
 };
 
 export async function loadPreferences(): Promise<PersistedPrefs> {

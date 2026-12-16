@@ -4,11 +4,11 @@ use std::sync::{Arc, Mutex as StdMutex};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
-use tokio::sync::Mutex as AsyncMutex;
+use tokio::sync::{watch, Mutex as AsyncMutex};
 
 use crate::core::merger::{ButtonLayout, ControllerMerger};
-use crate::core::protocol::{build_player_led_command, JoyConSide};
-use crate::core::vigem::{VirtualXbox360, VIGEMBUS_DOWNLOAD_URL};
+use crate::core::protocol::{build_player_led_command, build_rumble_packet, JoyConSide};
+use crate::core::vigem::{RumbleMotors, VirtualXbox360, VIGEMBUS_DOWNLOAD_URL};
 use crate::transport::winrt_ble::WinRtBleTransport;
 use crate::transport::winusb_hci::{detect_winusb_dongles, WinUsbDongleInfo, WinUsbHciTransport};
 use crate::transport::{DiscoveredDevice, JoyConTransport, TransportMode};
@@ -33,10 +33,15 @@ pub struct AppStatusDto {
     pub deadzone_percent: f32,
     pub inactivity_minutes: u32,
     pub minimize_to_tray: bool,
+    pub rumble_enabled: bool,
     pub vigem_installed: bool,
     pub vigem_download_url: String,
     pub scanning: bool,
     pub last_error: Option<String>,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -46,6 +51,8 @@ pub struct PreferencesDto {
     pub deadzone_percent: f32,
     pub inactivity_minutes: u32,
     pub minimize_to_tray: bool,
+    #[serde(default = "default_true")]
+    pub rumble_enabled: bool,
 }
 
 pub struct SharedAppState {
@@ -57,26 +64,23 @@ pub struct SharedAppState {
     pub known_devices: StdMutex<HashMap<JoyConSide, DiscoveredDevice>>,
     pub inactivity_minutes: AtomicU32,
     pub minimize_to_tray: AtomicBool,
+    pub rumble_enabled: AtomicBool,
+    pub rumble_tx: watch::Sender<RumbleMotors>,
     pub scanning: AtomicBool,
     pub last_error: StdMutex<Option<String>>,
 }
 
-impl Default for SharedAppState {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl SharedAppState {
-    pub fn new() -> Self {
-        let (vigem, vigem_installed) = match VirtualXbox360::connect() {
+    pub fn new() -> (Self, watch::Receiver<RumbleMotors>) {
+        let (rumble_tx, rumble_rx) = watch::channel(RumbleMotors::default());
+        let (vigem, vigem_installed) = match VirtualXbox360::connect(rumble_tx.clone()) {
             Ok(v) => (Some(v), true),
             Err(_) => (None, VirtualXbox360::check_driver_installed()),
         };
 
         let transport: Arc<dyn JoyConTransport> = Arc::new(WinRtBleTransport::new());
 
-        Self {
+        let state = Self {
             merger: StdMutex::new(ControllerMerger::default()),
             vigem: StdMutex::new(vigem),
             vigem_installed: AtomicBool::new(vigem_installed),
@@ -85,9 +89,12 @@ impl SharedAppState {
             known_devices: StdMutex::new(HashMap::new()),
             inactivity_minutes: AtomicU32::new(15),
             minimize_to_tray: AtomicBool::new(true),
+            rumble_enabled: AtomicBool::new(true),
+            rumble_tx,
             scanning: AtomicBool::new(false),
             last_error: StdMutex::new(None),
-        }
+        };
+        (state, rumble_rx)
     }
 
     pub fn current_transport_mode(&self) -> TransportMode {
@@ -104,6 +111,7 @@ impl SharedAppState {
         let transport_mode = self.current_transport_mode();
         let inactivity_minutes = self.inactivity_minutes.load(Ordering::Relaxed);
         let minimize_to_tray = self.minimize_to_tray.load(Ordering::Relaxed);
+        let rumble_enabled = self.rumble_enabled.load(Ordering::Relaxed);
         let vigem_installed = self.vigem_installed.load(Ordering::Relaxed);
         let scanning = self.scanning.load(Ordering::Relaxed);
         let last_error = self.last_error.lock().ok().and_then(|g| g.clone());
@@ -143,6 +151,7 @@ impl SharedAppState {
             deadzone_percent: merger.deadzone(),
             inactivity_minutes,
             minimize_to_tray,
+            rumble_enabled,
             vigem_installed,
             vigem_download_url: VIGEMBUS_DOWNLOAD_URL.to_string(),
             scanning,
@@ -287,6 +296,9 @@ pub async fn apply_preferences(
     state
         .minimize_to_tray
         .store(prefs.minimize_to_tray, Ordering::Relaxed);
+    state
+        .rumble_enabled
+        .store(prefs.rumble_enabled, Ordering::Relaxed);
 
     if state.current_transport_mode() != prefs.transport_mode {
         state.swap_transport(&app, prefs.transport_mode).await;
@@ -417,6 +429,51 @@ pub async fn set_minimize_to_tray(
 }
 
 #[tauri::command]
+pub async fn set_rumble_enabled(
+    app: AppHandle,
+    state: State<'_, Arc<SharedAppState>>,
+    enabled: bool,
+) -> Result<AppStatusDto, String> {
+    state.rumble_enabled.store(enabled, Ordering::Relaxed);
+    if !enabled {
+        let _ = state.rumble_tx.send(RumbleMotors::default());
+    }
+    let dto = state.snapshot();
+    state.emit_status(&app);
+    Ok(dto)
+}
+
+#[tauri::command]
+pub async fn test_rumble(state: State<'_, Arc<SharedAppState>>) -> Result<(), String> {
+    let transport = state.transport.lock().await.clone();
+    let active_pkt = build_rumble_packet(180, 140, 1);
+    let stop_pkt = build_rumble_packet(0, 0, 2);
+
+    for side in [JoyConSide::Left, JoyConSide::Right] {
+        let connected = state
+            .merger
+            .lock()
+            .map(|m| m.is_connected(side))
+            .unwrap_or(false);
+        if connected {
+            let _ = transport.send_rumble(side, &active_pkt).await;
+        }
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(280)).await;
+    for side in [JoyConSide::Left, JoyConSide::Right] {
+        let connected = state
+            .merger
+            .lock()
+            .map(|m| m.is_connected(side))
+            .unwrap_or(false);
+        if connected {
+            let _ = transport.send_rumble(side, &stop_pkt).await;
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
 pub async fn set_transport_mode(
     app: AppHandle,
     state: State<'_, Arc<SharedAppState>>,
@@ -530,7 +587,7 @@ pub async fn recheck_vigem(
     {
         let mut vigem_guard = state.vigem.lock().expect("vigem mutex poisoned");
         if vigem_guard.is_none() {
-            match VirtualXbox360::connect() {
+            match VirtualXbox360::connect(state.rumble_tx.clone()) {
                 Ok(v) => {
                     *vigem_guard = Some(v);
                     state.vigem_installed.store(true, Ordering::Relaxed);
