@@ -200,7 +200,7 @@ export function SettingsDrawer({
           </div>
 
           {/* Stick deadzone */}
-          <div className="space-y-2.5">
+          <div className="space-y-3">
             <div className="flex items-center justify-between">
               <span className="inline-flex items-center gap-1.5 font-mono-tech text-[11px] uppercase tracking-wider text-[#6e7482]">
                 <Sliders className="h-3.5 w-3.5" />
@@ -210,16 +210,47 @@ export function SettingsDrawer({
                 {Math.round(status.deadzone_percent)}%
               </span>
             </div>
-            <input
-              type="range"
-              min={0}
-              max={20}
-              step={1}
-              value={Math.round(status.deadzone_percent)}
-              onChange={(e) => onChangeDeadzone(Number(e.target.value))}
-              className="hardware-slider"
-              aria-label="Analog stick deadzone"
-            />
+            <div className="flex items-center gap-4 rounded-md border border-[#242830] bg-[#17191d] px-3.5 py-3">
+              {/* Minimal radial deadzone preview */}
+              <svg
+                width="44"
+                height="44"
+                viewBox="0 0 44 44"
+                className="shrink-0"
+                aria-hidden="true"
+              >
+                <circle
+                  cx="22"
+                  cy="22"
+                  r="19"
+                  fill="#111214"
+                  stroke="#2f343f"
+                  strokeWidth="1.2"
+                />
+                <line x1="22" y1="5" x2="22" y2="39" stroke="#22262f" strokeWidth="1" />
+                <line x1="5" y1="22" x2="39" y2="22" stroke="#22262f" strokeWidth="1" />
+                <circle
+                  cx="22"
+                  cy="22"
+                  r={Math.max(1.5, (Math.round(status.deadzone_percent) / 20) * 14)}
+                  fill="#22d3ee"
+                  fillOpacity="0.2"
+                  stroke="#22d3ee"
+                  strokeWidth="1.2"
+                />
+                <circle cx="22" cy="22" r="1.5" fill="#edeef0" />
+              </svg>
+              <input
+                type="range"
+                min={0}
+                max={20}
+                step={1}
+                value={Math.round(status.deadzone_percent)}
+                onChange={(e) => onChangeDeadzone(Number(e.target.value))}
+                className="hardware-slider"
+                aria-label="Analog stick deadzone"
+              />
+            </div>
           </div>
 
           {/* Inactivity auto-sleep */}

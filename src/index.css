@@ -68,3 +68,53 @@ input[type="range"].hardware-slider::-webkit-slider-thumb:hover {
   background: #ffffff;
   transform: scale(1.08);
 }
+
+/* Magnetic Joy-Con 2 vertical slide-in rail animations */
+@keyframes joycon-slide-in {
+  0% {
+    transform: translateY(-34px);
+    opacity: 0.45;
+  }
+  72% {
+    transform: translateY(3px);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+@keyframes rail-flash-cyan {
+  0% {
+    box-shadow: 0 0 0 0 rgba(34, 211, 238, 0.9);
+    opacity: 1;
+  }
+  100% {
+    box-shadow: 0 0 20px 6px rgba(34, 211, 238, 0);
+    opacity: 0;
+  }
+}
+
+@keyframes rail-flash-coral {
+  0% {
+    box-shadow: 0 0 0 0 rgba(251, 113, 133, 0.9);
+    opacity: 1;
+  }
+  100% {
+    box-shadow: 0 0 20px 6px rgba(251, 113, 133, 0);
+    opacity: 0;
+  }
+}
+
+.animate-joycon-click {
+  animation: joycon-slide-in 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-rail-flash-cyan {
+  animation: rail-flash-cyan 600ms ease-out forwards;
+}
+
+.animate-rail-flash-coral {
+  animation: rail-flash-coral 600ms ease-out forwards;
+}
