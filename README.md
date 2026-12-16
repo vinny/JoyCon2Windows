@@ -1,8 +1,22 @@
-# JoyCon2Windows
+<div align="center">
 
-[![CI](https://github.com/vinny/JoyCon2Windows/actions/workflows/ci.yml/badge.svg)](https://github.com/vinny/JoyCon2Windows/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/vinny/JoyCon2Windows)](https://github.com/vinny/JoyCon2Windows/releases/latest)
-[![VirusTotal](https://img.shields.io/badge/VirusTotal-Release%20Scans-394EFF?logo=virustotal&logoColor=white)](https://github.com/vinny/JoyCon2Windows/releases/latest)
+<h1>JoyCon2Windows</h1>
+
+<img src="src-tauri/icons/128x128.png" alt="JoyCon2Windows" width="96" height="96" />
+
+<p>
+  <a href="https://github.com/vinny/JoyCon2Windows/actions/workflows/ci.yml">
+    <img src="https://github.com/vinny/JoyCon2Windows/actions/workflows/ci.yml/badge.svg" alt="CI" />
+  </a>
+  <a href="https://github.com/vinny/JoyCon2Windows/releases/latest">
+    <img src="https://img.shields.io/github/v/release/vinny/JoyCon2Windows" alt="Release" />
+  </a>
+  <a href="https://github.com/vinny/JoyCon2Windows/releases/latest">
+    <img src="https://img.shields.io/badge/VirusTotal-Release%20Scans-394EFF?logo=virustotal&logoColor=white" alt="VirusTotal" />
+  </a>
+</p>
+
+</div>
 
 JoyCon2Windows connects a pair of Nintendo Switch 2 Joy-Con 2 controllers (Left and Right) to a Windows PC and combines them into a single virtual Xbox 360 (XInput) controller.
 

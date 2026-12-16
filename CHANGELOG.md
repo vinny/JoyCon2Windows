@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Replaced application icon and header icon with the new multi-resolution **Magnetic Rail Lock** hardware icon (`16/32/48/128/256 px` PNG & ICO).
+- Centered the title, application icon, and status badges at the top of `README.md`.
+
 ## [0.0.6] - 2026-12-16
 
 ### Added

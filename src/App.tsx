@@ -7,12 +7,12 @@ import {
   Bluetooth,
   Coffee,
   ExternalLink,
-  Gamepad2,
   Power,
   RefreshCw,
   Settings,
   Usb,
 } from "lucide-react";
+import appIcon from "./assets/app-icon.png";
 import { SettingsDrawer } from "./components/SettingsDrawer";
 import { SwitchGripDock } from "./components/SwitchGripDock";
 import {
@@ -205,7 +205,12 @@ export function App() {
       {/* Top hardware bar */}
       <header className="flex items-center justify-between border-b border-[#22252c] px-5 py-3.5">
         <div className="flex items-center gap-2.5">
-          <Gamepad2 className="h-4.5 w-4.5 text-[#edeef0]" />
+          <img
+            src={appIcon}
+            alt="JoyCon2Windows"
+            className="h-6 w-6 shrink-0 rounded-[4px]"
+            draggable={false}
+          />
           <h1 className="font-display text-base font-semibold tracking-tight text-[#edeef0]">
             JoyCon2Windows
           </h1>
