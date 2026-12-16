@@ -1,6 +1,6 @@
 [package]
 name = "joycon2windows"
-version = "0.0.4"
+version = "0.0.5"
 description = "Connect Nintendo Switch 2 Joy-Con 2 (L & R) controllers on Windows as a single Xbox 360 XInput gamepad"
 authors = ["JoyCon2Windows Contributors"]
 license = "MIT"
@@ -30,7 +30,7 @@ async-trait = "0.1"
 nusb = "0.1"
 
 [target.'cfg(windows)'.dependencies]
-vigem-client = "0.1"
+vigem-client = { version = "0.1", features = ["unstable_xtarget_notification"] }
 windows = { version = "0.58", features = [
   "Devices_Bluetooth",
   "Devices_Bluetooth_Advertisement",

@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.5] - 2026-12-16
+
+### Added
+- Bidirectional Xbox 360 vibration (HD Rumble) forwarding from `ViGEmBus` to both Joy-Con 2 (L & R) controllers over BLE GATT (`289326cb-...` / `fa19b0fb-...`), plus an enable/disable toggle and **Test** button in Settings.
+- Helpful deadzone explanation note beneath the Stick Deadzone slider in Settings.
+
+### Fixed
+- Resolved Clippy lints (`type_complexity` and `absurd_extreme_comparisons`) in `winusb_hci.rs` so GitHub Actions CI passes cleanly with `-D warnings`.
+
 ## [0.0.4] - 2026-12-16
 
 ### Added
