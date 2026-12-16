@@ -29,6 +29,12 @@ JoyCon2Windows connects a pair of Nintendo Switch 2 Joy-Con 2 controllers (Left 
 - [ViGEmBus driver](https://github.com/nefarius/ViGEmBus/releases/latest) installed on the system (the app checks for it on startup and links to the installer if missing)
 - A Bluetooth Low Energy (BLE) adapter, or a dedicated USB Bluetooth dongle bound to `WinUSB` (via [Zadig](https://zadig.akeo.ie/)) for 133 Hz mode
 
+## Installation
+
+1. Install the [ViGEmBus driver](https://github.com/nefarius/ViGEmBus/releases/latest) if you do not already have it installed.
+2. Download the latest Windows installer (`.exe` or `.msi`) from the [Releases page](https://github.com/vinny/JoyCon2Windows/releases/latest).
+3. Run the installer and launch `JoyCon2Windows`.
+
 ## Usage
 
 1. Install `ViGEmBus` if it is not already on your PC.
