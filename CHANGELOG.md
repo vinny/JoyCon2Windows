@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.10] - 2026-12-16
+
 ### Changed
 - Replaced the unsigned NSIS `.exe` installer with a Windows `.msi` installer and a portable `.zip` archive (`JoyCon2Windows_<version>_x64_portable.zip`) in `tauri.conf.json` and `.github/workflows/release.yml` to eliminate NSIS heuristic false positives on VirusTotal.
 
