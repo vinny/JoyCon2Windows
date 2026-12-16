@@ -29,7 +29,7 @@ use windows::{
         GattCharacteristic, GattClientCharacteristicConfigurationDescriptorValue,
         GattCommunicationStatus, GattValueChangedEventArgs, GattWriteOption,
     },
-    Foundation::TypedEventHandler,
+    Foundation::{EventRegistrationToken, TypedEventHandler},
     Storage::Streams::{DataReader, DataWriter},
 };
 
@@ -44,8 +44,8 @@ struct BleSideSession {
     _device: BluetoothLEDevice,
     input_char: GattCharacteristic,
     output_char: GattCharacteristic,
-    value_changed_token: i64,
-    status_changed_token: i64,
+    value_changed_token: EventRegistrationToken,
+    status_changed_token: EventRegistrationToken,
 }
 
 #[cfg(not(windows))]
@@ -81,57 +81,60 @@ impl JoyConTransport for WinRtBleTransport {
 
     #[cfg(windows)]
     async fn scan(&self, timeout_ms: u64) -> Result<Vec<DiscoveredDevice>, TransportError> {
-        let watcher = BluetoothLEAdvertisementWatcher::new()
-            .map_err(|e| TransportError::AdapterUnavailable(e.to_string()))?;
-        watcher
-            .SetScanningMode(BluetoothLEScanningMode::Active)
-            .map_err(|e| TransportError::AdapterUnavailable(e.to_string()))?;
+        let clamped_ms = timeout_ms.clamp(1000, 15000);
+        tokio::task::spawn_blocking(move || -> Result<Vec<DiscoveredDevice>, TransportError> {
+            let watcher = BluetoothLEAdvertisementWatcher::new()
+                .map_err(|e| TransportError::AdapterUnavailable(e.to_string()))?;
+            watcher
+                .SetScanningMode(BluetoothLEScanningMode::Active)
+                .map_err(|e| TransportError::AdapterUnavailable(e.to_string()))?;
 
-        let found: Arc<StdMutex<HashMap<u64, DiscoveredDevice>>> =
-            Arc::new(StdMutex::new(HashMap::new()));
-        let found_cb = Arc::clone(&found);
-        let target_service_guid = uuid_to_guid(JOYCON2_SERVICE_UUID);
+            let found: Arc<StdMutex<HashMap<u64, DiscoveredDevice>>> =
+                Arc::new(StdMutex::new(HashMap::new()));
+            let found_cb = Arc::clone(&found);
+            let target_service_guid = uuid_to_guid(JOYCON2_SERVICE_UUID);
 
-        let handler = TypedEventHandler::<
-            BluetoothLEAdvertisementWatcher,
-            BluetoothLEAdvertisementReceivedEventArgs,
-        >::new(move |_watcher, args| {
-            let Some(args) = args else {
-                return Ok(());
-            };
-            let addr = args.BluetoothAddress()?;
-            let rssi = args.RawSignalStrengthInDBm()?;
-            let adv = args.Advertisement()?;
-            let local_name = adv.LocalName()?.to_string_lossy();
+            let handler = TypedEventHandler::<
+                BluetoothLEAdvertisementWatcher,
+                BluetoothLEAdvertisementReceivedEventArgs,
+            >::new(move |_watcher, args| {
+                let Some(args) = args else {
+                    return Ok(());
+                };
+                let addr = args.BluetoothAddress()?;
+                let rssi = args.RawSignalStrengthInDBm()?;
+                let adv = args.Advertisement()?;
+                let local_name = adv.LocalName()?.to_string_lossy();
 
-            let mut matches_service = false;
-            if let Ok(uuids) = adv.ServiceUuids() {
-                for guid in uuids {
-                    if guid == target_service_guid {
-                        matches_service = true;
-                        break;
+                let mut matches_service = false;
+                if let Ok(uuids) = adv.ServiceUuids() {
+                    for guid in uuids {
+                        if guid == target_service_guid {
+                            matches_service = true;
+                            break;
+                        }
                     }
                 }
-            }
 
-            let mut matches_nintendo_mfg = false;
-            let mut mfg_side_hint: Option<JoyConSide> = None;
-            if let Ok(mfg_sections) = adv.ManufacturerData() {
-                for section in mfg_sections {
-                    if let Ok(company_id) = section.CompanyId() {
-                        if company_id == NINTENDO_MANUFACTURER_ID {
-                            matches_nintendo_mfg = true;
-                            if let Ok(buf) = section.Data() {
-                                if let Ok(reader) = DataReader::FromBuffer(&buf) {
-                                    let len = reader.UnconsumedBufferLength().unwrap_or(0) as usize;
-                                    if len >= 2 {
-                                        let mut bytes = vec![0u8; len];
-                                        if reader.ReadBytes(&mut bytes).is_ok() {
-                                            // Joy-Con 2 advertising payload side marker heuristics
-                                            if bytes.iter().any(|&b| b == 0x66) {
-                                                mfg_side_hint = Some(JoyConSide::Left);
-                                            } else if bytes.iter().any(|&b| b == 0x67) {
-                                                mfg_side_hint = Some(JoyConSide::Right);
+                let mut matches_nintendo_mfg = false;
+                let mut mfg_side_hint: Option<JoyConSide> = None;
+                if let Ok(mfg_sections) = adv.ManufacturerData() {
+                    for section in mfg_sections {
+                        if let Ok(company_id) = section.CompanyId() {
+                            if company_id == NINTENDO_MANUFACTURER_ID {
+                                matches_nintendo_mfg = true;
+                                if let Ok(buf) = section.Data() {
+                                    if let Ok(reader) = DataReader::FromBuffer(&buf) {
+                                        let len =
+                                            reader.UnconsumedBufferLength().unwrap_or(0) as usize;
+                                        if len >= 2 {
+                                            let mut bytes = vec![0u8; len];
+                                            if reader.ReadBytes(&mut bytes).is_ok() {
+                                                if bytes.iter().any(|&b| b == 0x66) {
+                                                    mfg_side_hint = Some(JoyConSide::Left);
+                                                } else if bytes.iter().any(|&b| b == 0x67) {
+                                                    mfg_side_hint = Some(JoyConSide::Right);
+                                                }
                                             }
                                         }
                                     }
@@ -140,54 +143,56 @@ impl JoyConTransport for WinRtBleTransport {
                         }
                     }
                 }
-            }
 
-            let side = JoyConSide::from_name(&local_name).or(mfg_side_hint);
-            if matches_service || (matches_nintendo_mfg && side.is_some()) || side.is_some() {
-                if let Some(side) = side {
-                    let display_name = if local_name.is_empty() {
-                        match side {
-                            JoyConSide::Left => "Joy-Con 2 (L)".to_string(),
-                            JoyConSide::Right => "Joy-Con 2 (R)".to_string(),
+                let side = JoyConSide::from_name(&local_name).or(mfg_side_hint);
+                if matches_service || (matches_nintendo_mfg && side.is_some()) || side.is_some() {
+                    if let Some(side) = side {
+                        let display_name = if local_name.is_empty() {
+                            match side {
+                                JoyConSide::Left => "Joy-Con 2 (L)".to_string(),
+                                JoyConSide::Right => "Joy-Con 2 (R)".to_string(),
+                            }
+                        } else {
+                            local_name
+                        };
+                        if let Ok(mut map) = found_cb.lock() {
+                            map.insert(
+                                addr,
+                                DiscoveredDevice {
+                                    address: addr,
+                                    address_formatted: DiscoveredDevice::format_ble_address(addr),
+                                    name: display_name,
+                                    side,
+                                    rssi,
+                                },
+                            );
                         }
-                    } else {
-                        local_name
-                    };
-                    if let Ok(mut map) = found_cb.lock() {
-                        map.insert(
-                            addr,
-                            DiscoveredDevice {
-                                address: addr,
-                                address_formatted: DiscoveredDevice::format_ble_address(addr),
-                                name: display_name,
-                                side,
-                                rssi,
-                            },
-                        );
                     }
                 }
-            }
-            Ok(())
-        });
+                Ok(())
+            });
 
-        let token = watcher
-            .Received(&handler)
-            .map_err(|e| TransportError::AdapterUnavailable(e.to_string()))?;
-        watcher
-            .Start()
-            .map_err(|e| TransportError::AdapterUnavailable(e.to_string()))?;
+            let token = watcher
+                .Received(&handler)
+                .map_err(|e| TransportError::AdapterUnavailable(e.to_string()))?;
+            watcher
+                .Start()
+                .map_err(|e| TransportError::AdapterUnavailable(e.to_string()))?;
 
-        tokio::time::sleep(Duration::from_millis(timeout_ms.clamp(1000, 15000))).await;
+            std::thread::sleep(Duration::from_millis(clamped_ms));
 
-        let _ = watcher.Stop();
-        let _ = watcher.RemoveReceived(token);
+            let _ = watcher.Stop();
+            let _ = watcher.RemoveReceived(token);
 
-        let devices = found
-            .lock()
-            .map(|map| map.values().cloned().collect())
-            .unwrap_or_default();
+            let devices = found
+                .lock()
+                .map(|map| map.values().cloned().collect())
+                .unwrap_or_default();
 
-        Ok(devices)
+            Ok(devices)
+        })
+        .await
+        .map_err(|e| TransportError::AdapterUnavailable(e.to_string()))?
     }
 
     #[cfg(not(windows))]
