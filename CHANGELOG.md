@@ -7,9 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.4] - 2026-12-16
+
 ### Added
-- Confirmation warning when switching to **WinUSB Direct** in Settings explaining dedicated dongle behavior and that the change is safe and reversible.
+- Confirmation warning when switching to **WinUSB Direct** in Settings explaining dedicated dongle behavior, chipset compatibility (on-chip firmware dongles like CSR8510 vs host-firmware dongles like Realtek/Intel), and that the change is safe and reversible.
 - Step-by-step instructions to revert a WinUSB-bound Bluetooth dongle back to the default Windows Bluetooth driver (in both Settings and `README.md`).
+- Live **Scan USB** feedback listing all detected USB Bluetooth adapters with `WinUSB Ready` vs `Needs WinUSB` badges.
+- Built-in **Zadig** check and one-click official download/launch with explicit user confirmation inside Settings.
+- Complete experimental WinUSB 133 Hz HCI → L2CAP → ATT/GATT stack (`LE Connection Complete`, `Exchange MTU 247`, dynamic GATT/CCCD discovery, `HCI_Write_LE_Host_Support`, and continuous Bulk-IN reader).
+
+### Fixed
+- Fixed WinUSB Interrupt-IN transfer buffer size (`256` bytes, multiple of `wMaxPacketSize = 16`) and tracked active claimed dongles so `Scan USB` continues reporting `WinUSB Ready` while in use.
 
 ## [0.0.3] - 2026-12-16
 
