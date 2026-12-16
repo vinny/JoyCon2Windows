@@ -152,9 +152,10 @@ pub fn build_le_create_conn_133hz(peer_addr: u64, random_addr: bool) -> Vec<u8> 
     }
     // Own address type: 0x00 = Public
     params.push(0x00);
-    // Conn_Interval_Min & Max: 0x0006 (7.5 ms -> 133.3 Hz)
+    // Conn_Interval_Min = 0x0006 (7.5 ms -> 133.3 Hz), Max = 0x000C (15 ms)
+    // Giving a small max window lets dual-link CSR8510 schedulers interleave Left + Right.
     params.extend_from_slice(&BLE_MIN_CONN_INTERVAL_7_5MS.to_le_bytes());
-    params.extend_from_slice(&BLE_MIN_CONN_INTERVAL_7_5MS.to_le_bytes());
+    params.extend_from_slice(&0x000Cu16.to_le_bytes());
     // Conn_Latency: 0
     params.extend_from_slice(&0x0000u16.to_le_bytes());
     // Supervision_Timeout: 0x0190 (4000 ms)
@@ -682,6 +683,18 @@ fn spawn_hci_event_reader(
                         opcode,
                         status
                     );
+                    if opcode == HCI_OP_LE_CREATE_CONN && status != 0x00 {
+                        if let Ok(mut pending) = shared.pending_conn.lock() {
+                            if let Some((_addr, tx)) = pending.take() {
+                                let msg = if status == 0x09 {
+                                    "Dongle rejected 2nd BLE connection (HCI 0x09: Connection Limit Exceeded). Some CSR8510 clones only allow 1 simultaneous BLE link.".to_string()
+                                } else {
+                                    format!("LE_Create_Connection rejected with HCI status 0x{status:02X}")
+                                };
+                                let _ = tx.send(Err(msg));
+                            }
+                        }
+                    }
                 }
                 HCI_EVT_LE_META if buf.len() >= 3 => match buf[2] {
                     HCI_LE_SUBEVT_ADV_REPORT => {
@@ -690,14 +703,16 @@ fn spawn_hci_event_reader(
                             log::debug!("[WINUSB HCI] Received LE Adv Report #{} (len={})", adv_count, buf.len());
                         }
                         if let Some(dev) = parse_le_advertising_report(&buf) {
-                            log::info!(
-                                "[WINUSB SCAN] Found {:?} at {} (rssi={})",
-                                dev.side,
-                                dev.address_formatted,
-                                dev.rssi
-                            );
                             if let Ok(mut guard) = shared.scan_results.lock() {
                                 if let Some(map) = guard.as_mut() {
+                                    if !map.contains_key(&dev.address) {
+                                        log::info!(
+                                            "[WINUSB SCAN] Found {:?} at {} (rssi={})",
+                                            dev.side,
+                                            dev.address_formatted,
+                                            dev.rssi
+                                        );
+                                    }
                                     map.insert(dev.address, dev);
                                 }
                             }
@@ -823,6 +838,8 @@ async fn send_hci_control(iface: &nusb::Interface, data: &[u8]) -> Result<(), Tr
         .await
         .into_result()
         .map_err(|e| TransportError::WinUsbError(format!("HCI control write failed: {e}")))?;
+    // Pace consecutive HCI control writes (40 ms) so CSR8510 chips never drop back-to-back commands
+    tokio::time::sleep(Duration::from_millis(40)).await;
     Ok(())
 }
 
@@ -1075,7 +1092,7 @@ mod tests {
         assert_eq!(pkt[2], 25);
         assert_eq!(pkt[8], 0x00); // Public address
         assert_eq!(u16::from_le_bytes([pkt[16], pkt[17]]), 0x0006);
-        assert_eq!(u16::from_le_bytes([pkt[18], pkt[19]]), 0x0006);
+        assert_eq!(u16::from_le_bytes([pkt[18], pkt[19]]), 0x000C);
     }
 
     #[test]
