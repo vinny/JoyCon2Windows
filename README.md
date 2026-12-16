@@ -43,10 +43,12 @@ JoyCon2Windows connects a pair of Nintendo Switch 2 Joy-Con 2 controllers (Left 
 4. Click **Scan Controllers**. Once connected, both sides show their battery level and appear to Windows games as one Xbox 360 controller.
 5. Use the bottom bar to switch between **Xbox (A↔B, X↔Y)** and **Nintendo** layouts, or put the controllers to sleep when finished.
 
-### Using WinUSB Direct (133 Hz)
+### Using WinUSB Direct (133 Hz, experimental)
 
 > [!IMPORTANT]
 > Switching a USB Bluetooth dongle to `WinUSB` does not modify its firmware or harm the hardware, and it is completely reversible. However, while the `WinUSB` driver is active, Windows cannot use that dongle for regular Bluetooth devices (headphones, mice, keyboards). Use a spare, dedicated USB Bluetooth dongle and leave your PC's main Bluetooth adapter untouched.
+>
+> **Hardware compatibility:** Raw WinUSB HCI requires a Bluetooth dongle with self-contained on-chip firmware (such as **CSR8510** or **Barrot** adapters). Dongles that rely on the OS driver to upload proprietary RAM firmware on boot (such as **Realtek RTL8761BU / TP-Link UB500** or **Intel** adapters) will accept HCI commands but will not receive BLE packets under raw WinUSB — use **BLE Native** with those adapters instead.
 
 1. Plug in a spare USB Bluetooth dongle that you do not need for normal Windows Bluetooth devices.
 2. Open Zadig, pick the dongle, and replace its driver with `WinUSB`.

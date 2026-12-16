@@ -284,6 +284,8 @@ pub fn run() {
             commands::set_transport_mode,
             commands::sleep_controllers,
             commands::list_winusb_dongles,
+            commands::check_zadig_installed,
+            commands::download_and_launch_zadig,
             commands::recheck_vigem,
         ])
         .run(tauri::generate_context!())

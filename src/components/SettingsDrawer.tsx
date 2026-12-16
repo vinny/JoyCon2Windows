@@ -1,10 +1,13 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   AlertTriangle,
   Bluetooth,
   CheckCircle2,
   Clock,
+  Download,
+  ExternalLink,
   RefreshCw,
   RotateCcw,
   Sliders,
@@ -45,17 +48,58 @@ export function SettingsDrawer({
 }: SettingsDrawerProps) {
   const [dongles, setDongles] = useState<WinUsbDongleInfo[]>([]);
   const [checkingDongles, setCheckingDongles] = useState(false);
+  const [hasScannedUsb, setHasScannedUsb] = useState(false);
+  const [scanMessage, setScanMessage] = useState<string | null>(null);
   const [confirmWinUsb, setConfirmWinUsb] = useState(false);
+  const [zadigInstalled, setZadigInstalled] = useState(false);
+  const [confirmZadig, setConfirmZadig] = useState(false);
+  const [zadigBusy, setZadigBusy] = useState(false);
+  const [zadigMessage, setZadigMessage] = useState<string | null>(null);
 
   const refreshDongles = async () => {
     setCheckingDongles(true);
+    setScanMessage(null);
     try {
-      const list = await invoke<WinUsbDongleInfo[]>("list_winusb_dongles");
+      const [list, hasZadig] = await Promise.all([
+        invoke<WinUsbDongleInfo[]>("list_winusb_dongles"),
+        invoke<boolean>("check_zadig_installed").catch(() => false),
+      ]);
       setDongles(list);
-    } catch {
+      setZadigInstalled(hasZadig);
+      setHasScannedUsb(true);
+      const readyCount = list.filter((d) => d.winusb_ready).length;
+      if (list.length === 0) {
+        setScanMessage("No USB Bluetooth dongle detected.");
+      } else if (readyCount > 0) {
+        setScanMessage(
+          `Found ${list.length} USB Bluetooth adapter(s) — ${readyCount} ready with WinUSB.`,
+        );
+      } else {
+        setScanMessage(
+          `Found ${list.length} USB Bluetooth adapter(s), none bound to WinUSB yet.`,
+        );
+      }
+    } catch (err) {
       setDongles([]);
+      setHasScannedUsb(true);
+      setScanMessage(`USB scan failed: ${String(err)}`);
     } finally {
       setCheckingDongles(false);
+    }
+  };
+
+  const handleLaunchZadig = async () => {
+    setConfirmZadig(false);
+    setZadigBusy(true);
+    setZadigMessage(zadigInstalled ? "Launching Zadig..." : "Downloading official Zadig 2.9...");
+    try {
+      const msg = await invoke<string>("download_and_launch_zadig");
+      setZadigInstalled(true);
+      setZadigMessage(msg);
+    } catch (err) {
+      setZadigMessage(`Error: ${String(err)}`);
+    } finally {
+      setZadigBusy(false);
     }
   };
 
@@ -64,6 +108,7 @@ export function SettingsDrawer({
       void refreshDongles();
     } else {
       setConfirmWinUsb(false);
+      setConfirmZadig(false);
     }
   }, [open]);
 
@@ -178,7 +223,7 @@ export function SettingsDrawer({
                   WinUSB Direct
                 </span>
                 <span className="font-mono-tech text-[11px] text-[#767c89]">
-                  HCI · 133 Hz
+                  HCI · 133 Hz (Exp.)
                 </span>
               </button>
             </div>
@@ -195,7 +240,9 @@ export function SettingsDrawer({
                     <p className="text-[11px] leading-relaxed text-[#fde68a]/90">
                       Binding a dongle to WinUSB does not harm the hardware and is fully reversible,
                       but Windows will stop using it for other Bluetooth devices (headphones, mice,
-                      keyboards) while WinUSB is active.
+                      keyboards) while WinUSB is active. Experimental: requires a dongle with
+                      on-chip firmware (e.g. CSR8510); Realtek/Intel dongles that need host firmware
+                      uploads (such as TP-Link UB500) will not scan under raw WinUSB.
                     </p>
                   </div>
                 </div>
@@ -221,29 +268,130 @@ export function SettingsDrawer({
               </div>
             )}
 
-            {/* WinUSB detection status + setup & revert guide */}
+            {/* WinUSB detection status + live dongle list + Zadig helper + revert guide */}
             <div className="space-y-3 rounded-md border border-[#242830] bg-[#17191d] p-3 text-xs">
-              {readyDongle ? (
-                <div className="flex items-start gap-2 text-[#34d399]">
-                  <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                  <div>
-                    <div className="font-medium">WinUSB dongle ready</div>
-                    <div className="font-mono-tech text-[11px] text-[#8e94a0]">
-                      {readyDongle.product} ({readyDongle.vendor_id.toString(16).padStart(4, "0")}:
-                      {readyDongle.product_id.toString(16).padStart(4, "0")})
-                    </div>
-                  </div>
+              {/* Live Scan USB feedback */}
+              {hasScannedUsb && scanMessage && (
+                <div
+                  className={`flex items-start gap-2 text-[11px] ${
+                    readyDongle ? "text-[#34d399]" : "text-[#c7cbd4]"
+                  }`}
+                >
+                  {readyDongle ? (
+                    <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#34d399]" />
+                  ) : (
+                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#f59e0b]" />
+                  )}
+                  <span>{scanMessage}</span>
                 </div>
-              ) : (
-                <div className="space-y-2 text-[#9298a4]">
-                  <div className="font-medium text-[#edeef0]">
-                    WinUSB 133 Hz setup (3 steps)
+              )}
+
+              {/* List every detected USB Bluetooth adapter and its driver state */}
+              {dongles.length > 0 && (
+                <div className="space-y-1.5">
+                  {dongles.map((d) => {
+                    const id = `${d.vendor_id.toString(16).padStart(4, "0")}:${d.product_id
+                      .toString(16)
+                      .padStart(4, "0")}`;
+                    return (
+                      <div
+                        key={id}
+                        className="flex items-center justify-between gap-2 rounded border border-[#272b33] bg-[#121418] px-2.5 py-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="truncate text-[11px] font-medium text-[#edeef0]">
+                            {d.product}
+                          </div>
+                          <div className="font-mono-tech text-[10px] text-[#6e7482]">
+                            {d.manufacturer} · {id.toUpperCase()}
+                          </div>
+                        </div>
+                        <span
+                          className={`shrink-0 rounded px-1.5 py-0.5 font-mono-tech text-[10px] font-medium ${
+                            d.winusb_ready
+                              ? "bg-[#34d399]/15 text-[#34d399]"
+                              : "bg-[#f59e0b]/15 text-[#f59e0b]"
+                          }`}
+                        >
+                          {d.winusb_ready ? "WinUSB Ready" : "Needs WinUSB"}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Zadig check + auto-download/launch with confirmation when no WinUSB dongle is ready */}
+              {!readyDongle && (
+                <div className="space-y-2 border-t border-[#242830] pt-2.5 text-[#9298a4]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-medium text-[#edeef0]">
+                      WinUSB 133 Hz setup (Zadig)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void openUrl("https://zadig.akeo.ie/")}
+                      className="inline-flex items-center gap-1 text-[10px] text-[#8e94a0] hover:text-[#edeef0]"
+                    >
+                      <span>zadig.akeo.ie</span>
+                      <ExternalLink className="h-2.5 w-2.5" />
+                    </button>
                   </div>
+
                   <ol className="list-decimal space-y-1 pl-4 text-[11px] leading-relaxed">
                     <li>Plug in a dedicated USB Bluetooth dongle (kept separate from Windows BT).</li>
-                    <li>Open Zadig, select the dongle, and replace its driver with WinUSB.</li>
-                    <li>Click Scan USB above, then select WinUSB Direct.</li>
+                    <li>Open Zadig, select the dongle (Options → List All Devices if hidden), and install WinUSB.</li>
+                    <li>Click Scan USB above to verify WinUSB Ready, then select WinUSB Direct.</li>
                   </ol>
+
+                  {confirmZadig ? (
+                    <div className="space-y-2 rounded border border-[#22d3ee]/35 bg-[#22d3ee]/10 p-2.5 text-[11px] text-[#cffafe]">
+                      <p className="leading-relaxed">
+                        Download official <strong>Zadig 2.9</strong> from GitHub
+                        (<code className="font-mono-tech">pbatard/libwdi</code>) and launch it?
+                        Windows will ask for administrator permission (UAC).
+                      </p>
+                      <div className="flex items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setConfirmZadig(false)}
+                          className="rounded border border-[#22d3ee]/30 px-2.5 py-1 text-[11px] text-[#cffafe] hover:bg-[#22d3ee]/15"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          disabled={zadigBusy}
+                          onClick={() => void handleLaunchZadig()}
+                          className="rounded bg-[#22d3ee] px-2.5 py-1 text-[11px] font-semibold text-[#111214] hover:bg-[#67e8f9] disabled:opacity-60"
+                        >
+                          Confirm &amp; Launch
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={zadigBusy}
+                      onClick={() =>
+                        zadigInstalled ? void handleLaunchZadig() : setConfirmZadig(true)
+                      }
+                      className="inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-[#343944] bg-[#22262e] px-3 py-1.5 text-[11px] font-medium text-[#edeef0] transition-colors hover:bg-[#2a2f39] disabled:opacity-50"
+                    >
+                      <Download className="h-3.5 w-3.5 text-[#22d3ee]" />
+                      <span>
+                        {zadigBusy
+                          ? "Working..."
+                          : zadigInstalled
+                            ? "Open Zadig"
+                            : "Install & Open Zadig"}
+                      </span>
+                    </button>
+                  )}
+
+                  {zadigMessage && (
+                    <p className="text-[11px] leading-relaxed text-[#9298a4]">{zadigMessage}</p>
+                  )}
                 </div>
               )}
 

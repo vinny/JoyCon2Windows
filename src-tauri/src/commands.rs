@@ -451,6 +451,77 @@ pub async fn list_winusb_dongles() -> Result<Vec<WinUsbDongleInfo>, String> {
         .map_err(|e| e.to_string())
 }
 
+const ZADIG_DOWNLOAD_URL: &str =
+    "https://github.com/pbatard/libwdi/releases/download/v1.5.1/zadig-2.9.exe";
+
+fn zadig_local_path() -> Result<std::path::PathBuf, String> {
+    let base = std::env::var("LOCALAPPDATA")
+        .map(std::path::PathBuf::from)
+        .map_err(|_| "LOCALAPPDATA environment variable not found".to_string())?;
+    Ok(base.join("JoyCon2Windows").join("tools").join("zadig-2.9.exe"))
+}
+
+#[tauri::command]
+pub async fn check_zadig_installed() -> Result<bool, String> {
+    let path = zadig_local_path()?;
+    Ok(path.exists())
+}
+
+#[tauri::command]
+pub async fn download_and_launch_zadig() -> Result<String, String> {
+    #[cfg(windows)]
+    {
+        tokio::task::spawn_blocking(|| -> Result<String, String> {
+            use std::process::Command;
+
+            let exe_path = zadig_local_path()?;
+            if let Some(parent) = exe_path.parent() {
+                std::fs::create_dir_all(parent)
+                    .map_err(|e| format!("Failed to create tools directory: {e}"))?;
+            }
+
+            if !exe_path.exists() {
+                let dest = exe_path.to_string_lossy().to_string();
+                let ps_download = format!(
+                    "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; Invoke-WebRequest -Uri '{}' -OutFile '{}' -UseBasicParsing",
+                    ZADIG_DOWNLOAD_URL,
+                    dest.replace('\'', "''")
+                );
+                let output = Command::new("powershell")
+                    .args(["-NoProfile", "-NonInteractive", "-Command", &ps_download])
+                    .output()
+                    .map_err(|e| format!("Failed to start PowerShell download: {e}"))?;
+
+                if !output.status.success() || !exe_path.exists() {
+                    let stderr = String::from_utf8_lossy(&output.stderr);
+                    return Err(format!("Failed to download Zadig: {}", stderr.trim()));
+                }
+            }
+
+            // Launch Zadig via ShellExecute (Start-Process) so Windows prompts UAC cleanly
+            let dest = exe_path.to_string_lossy().to_string();
+            let ps_launch = format!("Start-Process -FilePath '{}'", dest.replace('\'', "''"));
+            let status = Command::new("powershell")
+                .args(["-NoProfile", "-NonInteractive", "-Command", &ps_launch])
+                .status()
+                .map_err(|e| format!("Failed to launch Zadig: {e}"))?;
+
+            if !status.success() {
+                return Err("Zadig launch was cancelled or failed.".to_string());
+            }
+
+            Ok("Zadig launched. Select your USB Bluetooth dongle, bind it to WinUSB, then click Scan USB.".to_string())
+        })
+        .await
+        .map_err(|e| e.to_string())?
+    }
+
+    #[cfg(not(windows))]
+    {
+        Err("Zadig is only supported on Windows.".to_string())
+    }
+}
+
 #[tauri::command]
 pub async fn recheck_vigem(
     app: AppHandle,
