@@ -6,7 +6,7 @@ JoyCon2Windows connects a pair of Nintendo Switch 2 Joy-Con 2 controllers (Left 
 > This app focuses strictly on XInput gamepad emulation. Optical mouse mode, motion sensors (gyroscope, accelerometer, magnetometer), ESP32-S3 bridges, and DualShock/DualSense emulation are intentionally out of scope.
 
 > [!NOTE]
-> This project was created with AI assistance using Gemini Neon and reviewed by me.
+> This is a personal hobby project built for my own use, created with AI assistance using Gemini Neon and reviewed by me. It is provided as-is with no warranty, and I take no responsibility for any issues or damage resulting from its use.
 
 ## Features
 
