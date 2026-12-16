@@ -52,13 +52,13 @@ JoyCon2Windows connects a pair of Nintendo Switch 2 Joy-Con 2 controllers (Left 
 ## Installation
 
 1. Install the [ViGEmBus driver](https://github.com/nefarius/ViGEmBus/releases/latest) if you do not already have it installed.
-2. Download the latest Windows installer (`.exe` or `.msi`) from the [Releases page](https://github.com/vinny/JoyCon2Windows/releases/latest).
-3. Run the installer and launch `JoyCon2Windows`.
+2. Download the latest Windows installer (`.msi`) or portable archive (`.zip`) from the [Releases page](https://github.com/vinny/JoyCon2Windows/releases/latest).
+3. Run the `.msi` installer (or extract the portable `.zip`) and launch `JoyCon2Windows`.
 
 > [!NOTE]
-> **Browser / SmartScreen warnings & VirusTotal false positives:** Release binaries are built automatically by GitHub Actions and are not digitally signed with a commercial code-signing certificate. Because of this, browsers (Edge/Chrome) and Windows SmartScreen may warn that the installer is unrecognized, and 1–2 heuristic antivirus engines on VirusTotal (commonly *Arctic Wolf* or *SecureAge*) may flag unsigned Rust/NSIS installers as false positives.
+> **Browser / SmartScreen warnings:** Release binaries are built automatically by GitHub Actions and are not yet signed with a commercial code-signing certificate, so browsers (Edge/Chrome) and Windows SmartScreen may warn that the file is unrecognized.
 >
-> Every release includes a `SHA256SUMS.txt` file and direct VirusTotal links in the release notes so you can verify file integrity (`Get-FileHash <installer> -Algorithm SHA256` in PowerShell), or you can build the app directly from source.
+> Every release ships as a standard Windows `.msi` installer and a portable `.zip`, along with a `SHA256SUMS.txt` file and direct VirusTotal links in the release notes so you can verify file integrity (`Get-FileHash <file> -Algorithm SHA256` in PowerShell), or build the app directly from source.
 
 ## Usage
 
@@ -130,7 +130,7 @@ cargo test --manifest-path src-tauri/Cargo.toml
 
 ### Releases
 
-Pushing a tag matching `v*` (for example `v0.1.0`) triggers `.github/workflows/release.yml`, which runs tests, builds the Windows installers (`.exe` and `.msi`), and publishes a GitHub Release.
+Pushing a tag matching `v*` (for example `v0.1.0`) triggers `.github/workflows/release.yml`, which runs tests, builds the Windows `.msi` installer and portable `.zip`, and publishes a GitHub Release with `SHA256SUMS.txt` and VirusTotal links.
 
 ## Support
 

@@ -52,7 +52,7 @@ jobs:
           releaseDraft: false
           prerelease: false
 
-      - name: Generate and upload SHA256SUMS.txt and scan with VirusTotal
+      - name: Package portable ZIP, generate SHA256SUMS.txt, and scan with VirusTotal
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VIRUSTOTAL_API_KEY: ${{ secrets.VIRUSTOTAL_API_KEY }}
@@ -61,15 +61,28 @@ jobs:
           $version = (Get-Content package.json | ConvertFrom-Json).version
           $tag = "v$version"
 
+          # Create portable ZIP (avoids unsigned NSIS installer false positives)
+          $portableStage = "portable_stage"
+          $zipName = "JoyCon2Windows_${version}_x64_portable.zip"
+          New-Item -ItemType Directory -Force -Path $portableStage | Out-Null
+          Copy-Item "src-tauri/target/release/joycon2windows.exe" (Join-Path $portableStage "JoyCon2Windows.exe") -Force
+          if (Test-Path "LICENSE") {
+            Copy-Item "LICENSE" (Join-Path $portableStage "LICENSE") -Force
+          }
+          Compress-Archive -Path "$portableStage/*" -DestinationPath $zipName -Force
+          Remove-Item -Recurse -Force $portableStage
+          gh release upload $tag $zipName --clobber
+
           $bundleFiles = @()
-          foreach ($dir in @("src-tauri/target/release/bundle/nsis", "src-tauri/target/release/bundle/msi")) {
-            if (Test-Path $dir) {
-              $bundleFiles += Get-ChildItem -Path $dir -File | Where-Object { $_.Extension -in @(".exe", ".msi") }
-            }
+          if (Test-Path "src-tauri/target/release/bundle/msi") {
+            $bundleFiles += Get-ChildItem -Path "src-tauri/target/release/bundle/msi" -File | Where-Object { $_.Extension -eq ".msi" }
+          }
+          if (Test-Path $zipName) {
+            $bundleFiles += Get-Item -Path $zipName
           }
 
           if ($bundleFiles.Count -eq 0) {
-            Write-Warning "No installer files found to hash."
+            Write-Warning "No release files found to hash."
             exit 0
           }
 
