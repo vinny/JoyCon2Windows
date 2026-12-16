@@ -225,32 +225,36 @@ pub fn parse_input_report(data: &[u8]) -> Result<InputReport, ProtocolError> {
 /// Decodes Joy-Con 2 battery percentage from the 63-byte BLE input report.
 ///
 /// In Switch 2 BLE input reports, bytes `[0..=3]` are a rolling packet counter,
-/// while battery voltage in millivolts (u16 LE) is reported at offset `30..=31` (or `31..=32`).
+/// while the battery ADC reading (u16 LE) sits at offset `31..=32`:
+/// - `~3100` = 0% (cutoff)
+/// - `~3620` = 100% (empirically verified on Joy-Con 2 L & R at full charge: 3623 / 3631)
 fn parse_battery_from_report(data: &[u8]) -> (u8, bool) {
-    let mut voltage_mv: Option<u16> = None;
+    const BATTERY_MIN_RAW: u16 = 3100;
+    const BATTERY_MAX_RAW: u16 = 3620;
 
-    for offset in [30usize, 31usize] {
-        if data.len() >= offset + 2 {
-            let mv = u16::from_le_bytes([data[offset], data[offset + 1]]);
-            if (3000..=4350).contains(&mv) {
-                voltage_mv = Some(mv);
-                break;
-            }
+    let raw_val = if data.len() >= 33 {
+        let v = u16::from_le_bytes([data[31], data[32]]);
+        if (2800..=4350).contains(&v) {
+            Some(v)
+        } else {
+            None
         }
-    }
+    } else {
+        None
+    };
 
-    let percent = match voltage_mv {
-        Some(mv) => {
-            // Li-ion cell curve approximation: 3300 mV (~0%) to 4150 mV (~100%)
-            let clamped = mv.clamp(3300, 4150);
-            let raw_pct = ((u32::from(clamped - 3300) * 100) / (4150 - 3300)) as u8;
-            // Round to nearest 5% to prevent 1-2% voltage jitter on the bar
+    let percent = match raw_val {
+        Some(v) => {
+            let clamped = v.clamp(BATTERY_MIN_RAW, BATTERY_MAX_RAW);
+            let raw_pct = ((u32::from(clamped - BATTERY_MIN_RAW) * 100)
+                / u32::from(BATTERY_MAX_RAW - BATTERY_MIN_RAW)) as u8;
+            // Round to nearest 5% to prevent 1-2% ADC jitter on the bar
             ((raw_pct + 2) / 5 * 5).min(100)
         }
         None => 100,
     };
 
-    let is_charging = voltage_mv.is_some_and(|mv| mv >= 4200);
+    let is_charging = raw_val.is_some_and(|v| v >= 3700);
     (percent, is_charging)
 }
 
@@ -338,7 +342,7 @@ mod tests {
     fn parses_63_byte_input_report() {
         let mut raw = [0u8; RAW_INPUT_REPORT_LEN];
         raw[0] = 42;
-        raw[30..32].copy_from_slice(&3938u16.to_le_bytes()); // ~75% Li-ion voltage
+        raw[31..33].copy_from_slice(&3490u16.to_le_bytes()); // ~75% calibrated Joy-Con 2 reading
         raw[4] = 0x01 | 0x08 | 0x80; // Y, A, ZR
         raw[5] = 0x02 | 0x04 | 0x40; // Plus, R-Stick, C button
         raw[6] = 0x02 | 0x40 | 0x80; // Up, L, ZL
