@@ -1,6 +1,6 @@
 [package]
 name = "joycon2windows"
-version = "0.0.8"
+version = "0.0.9"
 description = "Connect Nintendo Switch 2 Joy-Con 2 (L & R) controllers on Windows as a single Xbox 360 XInput gamepad"
 authors = ["JoyCon2Windows Contributors"]
 license = "MIT"

@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.9] - 2026-12-16
+
+### Added
+- Strict WinUSB compatibility allowlist (`classify_winusb_dongle`) in `winusb_hci.rs` that permits verified on-chip firmware dongles (such as CSR8510 `0A12:0001`) and explicitly blocks built-in/host-firmware adapters (Intel, Realtek, TP-Link UB500, MediaTek, Qualcomm/Atheros, Barrot) and unverified chipsets.
+- Per-adapter compatibility badges (`WinUSB Ready`, `Needs WinUSB`, `Incompatible`) with clear reasons in **Settings → Connection Transport → Scan USB**.
+- Explicit warning in `README.md` and Settings never to bind a PC's built-in Bluetooth adapter to `WinUSB`.
+
+### Changed
+- Locked the **WinUSB Direct** toggle in Settings (and enforced the same guard in backend `set_transport_mode` / startup `apply_preferences`) unless a compatible WinUSB-ready dongle is detected.
+- Scoped the Zadig setup helper to appear only when a compatible external USB dongle is connected, displaying its exact `VID:PID` to prevent accidental driver replacement on built-in Bluetooth adapters.
+
 ## [0.0.8] - 2026-12-16
 
 ### Added
