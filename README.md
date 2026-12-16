@@ -1,0 +1,100 @@
+# JoyCon2Windows
+
+JoyCon2Windows connects a pair of Nintendo Switch 2 Joy-Con 2 controllers (Left and Right) to a Windows PC and combines them into a single virtual Xbox 360 (XInput) controller.
+
+> [!NOTE]
+> This app focuses strictly on XInput gamepad emulation. Optical mouse mode, motion sensors (gyroscope, accelerometer, magnetometer), ESP32-S3 bridges, and DualShock/DualSense emulation are intentionally out of scope.
+
+## Features
+
+- **Combined L + R emulation:** Merges Joy-Con 2 (L) and Joy-Con 2 (R) inputs into one virtual Xbox 360 gamepad through `ViGEmBus`.
+- **Two BLE transport modes:**
+  - **BLE Native (Windows WinRT):** Connects directly to Joy-Con 2 controllers without Windows Bluetooth pairing, using `ThroughputOptimized` parameters (~70 Hz on Windows 11).
+  - **WinUSB Direct (HCI):** Uses a dedicated USB Bluetooth dongle bound to the `WinUSB` driver to request a 7.5 ms connection interval (133 Hz).
+- **Face button layout switch:** Toggle between Xbox physical layout (A↔B, X↔Y swapped) and Nintendo labels at any time.
+- **Single-side disconnect recovery:** If one Joy-Con drops out, only its inputs are zeroed while the virtual Xbox 360 controller stays active and attempts to reconnect in the background.
+- **System tray and power controls:** Runs in the Windows system tray with battery tooltips, supports launching at Windows startup, includes an inactivity sleep timer, and can put both controllers to sleep from the app or tray menu.
+- **Stick calibration and deadzone:** Automatic center capture on connect, dynamic travel bounds, and an adjustable 0%–20% radial deadzone.
+
+## Requirements
+
+- Windows 10 or Windows 11 (64-bit)
+- [ViGEmBus driver](https://github.com/nefarius/ViGEmBus/releases/latest) installed on the system (the app checks for it on startup and links to the installer if missing)
+- A Bluetooth Low Energy (BLE) adapter, or a dedicated USB Bluetooth dongle bound to `WinUSB` (via [Zadig](https://zadig.akeo.ie/)) for 133 Hz mode
+
+## Usage
+
+1. Install `ViGEmBus` if it is not already on your PC.
+2. Launch `JoyCon2Windows`.
+3. Hold the `SYNC` button on the inner rail of each Joy-Con 2 until the rail LEDs flash.
+4. Click **Scan Controllers**. Once connected, both sides show their battery level and appear to Windows games as one Xbox 360 controller.
+5. Use the bottom bar to switch between **Xbox (A↔B, X↔Y)** and **Nintendo** layouts, or put the controllers to sleep when finished.
+
+### Using WinUSB Direct (133 Hz)
+
+1. Plug in a spare USB Bluetooth dongle that you do not need for normal Windows Bluetooth devices.
+2. Open Zadig, pick the dongle, and replace its driver with `WinUSB`.
+3. Open **Settings** in JoyCon2Windows, click **Scan USB** to confirm detection, and switch the transport mode to **WinUSB Direct**.
+
+## How it works
+
+Joy-Con 2 controllers communicate over Bluetooth Low Energy using a proprietary GATT service (`ab7de9be-89fe-49ad-828f-118f09df7fd0`) rather than classic Bluetooth HID. Both transports implement the same `JoyConTransport` trait in Rust and emit raw 63-byte input reports into a shared pipeline:
+
+1. `src-tauri/src/core/protocol.rs` parses the 63-byte packets (button bitmasks, 12-bit packed analog sticks, battery byte) and builds 8-byte initialization and sleep subcommands. Only buttons (`0x01`), analog sticks (`0x02`), and rumble (`0x20`) are enabled; IMU (`0x04`) and optical mouse (`0x10`) stay off to save battery and BLE bandwidth.
+2. `src-tauri/src/core/calibration.rs` handles stick centering, dynamic range expansion, Y-axis inversion, and radial deadzone scaling into 16-bit XInput axes.
+3. `src-tauri/src/core/merger.rs` merges Left and Right states into a single `XInputState` with either Xbox or Nintendo face-button mapping.
+4. `src-tauri/src/core/vigem.rs` forwards that state to `ViGEmBus` as a wired Xbox 360 controller.
+
+## Directory structure
+
+```text
+├── .github/workflows/       # GitHub Actions CI tests and release builds
+├── src/                     # React + TypeScript + Tailwind frontend
+│   ├── components/          # Controller bay, Joy-Con SVGs, settings drawer
+│   └── lib/                 # Tauri store and autostart helpers
+└── src-tauri/src/
+    ├── core/                # Protocol parser, stick calibration, merger, ViGEm
+    ├── transport/           # JoyConTransport trait, WinRT BLE, WinUSB HCI
+    ├── commands.rs          # Tauri IPC commands and shared state
+    ├── lib.rs               # App setup, event loop, tray icon, inactivity timer
+    └── main.rs              # Windows desktop entry point
+```
+
+## Development
+
+Prerequisites: [Node.js](https://nodejs.org/) (20+) and the [Rust toolchain](https://rustup.rs/).
+
+```bash
+npm install
+npm run tauri dev
+```
+
+Run checks and unit tests locally:
+
+```bash
+npm run typecheck
+npm run build
+cargo test --manifest-path src-tauri/Cargo.toml
+```
+
+### Releases
+
+Pushing a tag matching `v*` (for example `v0.1.0`) triggers `.github/workflows/release.yml`, which runs tests, builds the Windows installers (`.exe` and `.msi`), and publishes a GitHub Release.
+
+## License
+
+MIT. See [LICENSE](LICENSE) for details.
+
+## Credits
+
+This project builds on work from the following open-source projects and communities:
+
+- [Tauri](https://tauri.app/) and official Tauri v2 plugins (`tauri-plugin-autostart`, `tauri-plugin-store`, `tauri-plugin-opener`)
+- [ViGEmBus](https://github.com/nefarius/ViGEmBus) by Nefarius and [vigem-client](https://crates.io/crates/vigem-client) for virtual Xbox 360 emulation
+- [windows-rs](https://github.com/microsoft/windows-rs) for WinRT Bluetooth Low Energy APIs
+- [nusb](https://github.com/kevinmehall/nusb) for direct USB / WinUSB access
+- [Tokio](https://tokio.rs/), [Serde](https://serde.rs/), [thiserror](https://github.com/dtolnay/thiserror), and [uuid](https://github.com/uuid-rs/uuid)
+- [React](https://react.dev/), [Vite](https://vite.dev/), [TypeScript](https://www.typescriptlang.org/), and [Tailwind CSS](https://tailwindcss.com/)
+- [Lucide](https://lucide.dev/) (`lucide-react`) for interface icons
+- [Zadig](https://zadig.akeo.ie/) for binding USB Bluetooth dongles to WinUSB
+- The Joy-Con 2 reverse-engineering community for documenting the BLE GATT UUIDs, 63-byte input report layout, and subcommand format

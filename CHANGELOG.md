@@ -8,4 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- Initial repository setup, license, and project specification (`plano.md`).
+- Initial repository setup, MIT license, and technical specification (`plano.md`).
+- Tauri v2 desktop application scaffold with React, TypeScript, Tailwind CSS v4, and Lucide icons.
+- Joy-Con 2 BLE GATT protocol parser (`core/protocol.rs`): 63-byte input report decoding, 12-bit stick unpacking, button bitmasks, battery parsing, and 8-byte subcommand builders (feature activation, player LED, sleep).
+- Analog stick calibration and radial deadzone normalization (`core/calibration.rs`).
+- Unified Left + Right controller merger (`core/merger.rs`) with Xbox (A↔B, X↔Y) and Nintendo layouts plus resilient single-side disconnect handling.
+- Virtual Xbox 360 controller wrapper via `ViGEmBus` (`core/vigem.rs`) with startup driver detection.
+- Modular `JoyConTransport` trait with Windows WinRT BLE Native implementation (`transport/winrt_ble.rs`) using `ThroughputOptimized` (~70 Hz).
+- Direct WinUSB HCI transport (`transport/winusb_hci.rs`) using `nusb` for 133 Hz (7.5 ms connection interval) dongle detection and BLE control.
+- Hardware-inspired dark desktop interface with dual Joy-Con 2 SVG bays, real-time status/battery events, layout switch, sleep control, settings drawer, WinUSB 3-step setup guide, system tray with dynamic tooltip, autostart, local preference persistence, and inactivity auto-sleep timer.
+- GitHub Actions CI test workflow (`.github/workflows/ci.yml`) and automatic tag-based release workflow (`.github/workflows/release.yml`).
+- Human-written English `README.md` with architecture notes, usage instructions, and full third-party credits.
