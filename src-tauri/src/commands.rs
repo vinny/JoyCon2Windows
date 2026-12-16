@@ -300,8 +300,23 @@ pub async fn apply_preferences(
         .rumble_enabled
         .store(prefs.rumble_enabled, Ordering::Relaxed);
 
-    if state.current_transport_mode() != prefs.transport_mode {
-        state.swap_transport(&app, prefs.transport_mode).await;
+    let target_mode = if prefs.transport_mode == TransportMode::WinusbDirect {
+        let has_compatible_ready = tokio::task::spawn_blocking(detect_winusb_dongles)
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .any(|d| d.compatible && d.winusb_ready);
+        if has_compatible_ready {
+            TransportMode::WinusbDirect
+        } else {
+            TransportMode::BleNative
+        }
+    } else {
+        prefs.transport_mode
+    };
+
+    if state.current_transport_mode() != target_mode {
+        state.swap_transport(&app, target_mode).await;
         let active_transport = state.transport.lock().await.clone();
         crate::spawn_transport_listener(app.clone(), Arc::clone(&state), active_transport);
     }
@@ -481,6 +496,20 @@ pub async fn set_transport_mode(
 ) -> Result<AppStatusDto, String> {
     if state.current_transport_mode() == mode {
         return Ok(state.snapshot());
+    }
+
+    if mode == TransportMode::WinusbDirect {
+        let has_compatible_ready = tokio::task::spawn_blocking(detect_winusb_dongles)
+            .await
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .any(|d| d.compatible && d.winusb_ready);
+        if !has_compatible_ready {
+            return Err(
+                "WinUSB Direct requires a compatible WinUSB-ready Bluetooth dongle (e.g. CSR8510 0A12:0001). Use BLE Native instead."
+                    .to_string(),
+            );
+        }
     }
 
     state.swap_transport(&app, mode).await;

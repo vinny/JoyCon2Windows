@@ -71,9 +71,11 @@ JoyCon2Windows connects a pair of Nintendo Switch 2 Joy-Con 2 controllers (Left 
 ### Using WinUSB Direct (133 Hz, experimental)
 
 > [!IMPORTANT]
-> Switching a USB Bluetooth dongle to `WinUSB` does not modify its firmware or harm the hardware, and it is completely reversible. However, while the `WinUSB` driver is active, Windows cannot use that dongle for regular Bluetooth devices (headphones, mice, keyboards). Use a spare, dedicated USB Bluetooth dongle and leave your PC's main Bluetooth adapter untouched.
+> **Never bind your PC's built-in Bluetooth adapter to `WinUSB`.** Built-in adapters (Intel, Realtek, MediaTek, Qualcomm) rely on Windows to upload firmware into RAM and will not work under raw WinUSB — replacing their driver will also disable regular Windows Bluetooth across your entire PC. JoyCon2Windows automatically blocks incompatible and built-in adapters from enabling WinUSB Direct.
 >
-> **Hardware compatibility:** Raw WinUSB HCI requires a USB Bluetooth dongle with self-contained on-chip firmware and multi-link BLE support (such as a genuine **TP-Link UB400 / CSR8510 A10**). Note that some cheap unbranded CSR8510 clones (`0A12:0001`) only allow **1 simultaneous BLE connection** in firmware and will reject the second Joy-Con (`HCI 0x09: Connection Limit Exceeded`). Dongles that rely on host-side RAM firmware uploads (such as **Realtek RTL8761BU / TP-Link UB500** or **Intel** adapters) or persistent vendor filter drivers (such as **Barrot `33FA:0001`**) do not work under raw WinUSB — use **BLE Native** with those adapters instead.
+> Switching a dedicated external USB Bluetooth dongle to `WinUSB` does not modify its firmware or harm the hardware, and it is completely reversible. While `WinUSB` is active on that dongle, Windows cannot use it for regular Bluetooth devices (headphones, mice, keyboards), so keep a spare external dongle for this mode.
+>
+> **Hardware compatibility:** Raw WinUSB HCI requires a USB Bluetooth dongle with self-contained on-chip firmware and multi-link BLE support (such as a genuine **TP-Link UB400 / CSR8510 A10 `0A12:0001`**). Note that some cheap unbranded CSR8510 clones (`0A12:0001`) only allow **1 simultaneous BLE connection** in firmware and will reject the second Joy-Con (`HCI 0x09: Connection Limit Exceeded`). Dongles that rely on host-side RAM firmware uploads (such as **Realtek RTL8761BU / TP-Link UB500**, **Intel**, **MediaTek**, or **Qualcomm** adapters) or persistent vendor filter drivers (such as **Barrot `33FA:0001`**) are blocked in WinUSB mode — use **BLE Native** with those adapters instead.
 
 1. Plug in a spare USB Bluetooth dongle that you do not need for normal Windows Bluetooth devices.
 2. Open Zadig, pick the dongle, and replace its driver with `WinUSB`.

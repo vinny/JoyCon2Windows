@@ -73,6 +73,51 @@ pub struct WinUsbDongleInfo {
     pub manufacturer: String,
     pub product: String,
     pub winusb_ready: bool,
+    pub compatible: bool,
+    pub incompatibility_reason: Option<String>,
+}
+
+/// Classifies a USB Bluetooth adapter's VID/PID for raw WinUSB HCI compatibility.
+///
+/// Uses a strict allowlist of self-contained on-chip firmware BLE controllers (CSR8510)
+/// and blocks built-in/host-firmware adapters (Intel, Realtek, MediaTek, Qualcomm, Barrot)
+/// so users cannot accidentally break Windows built-in Bluetooth or use unsupported chips.
+pub fn classify_winusb_dongle(vid: u16, pid: u16) -> (bool, Option<&'static str>) {
+    match (vid, pid) {
+        // Known compatible: CSR8510 on-chip firmware Bluetooth dongles (e.g. genuine TP-Link UB400)
+        (0x0A12, 0x0001) => (true, None),
+        // Known incompatible built-in & host-firmware adapters
+        (0x8087, _) => (
+            false,
+            Some("Intel built-in Bluetooth requires Windows host firmware — use BLE Native."),
+        ),
+        (0x2357, 0x0604) => (
+            false,
+            Some("TP-Link UB500 (Realtek) requires Windows host firmware — use BLE Native."),
+        ),
+        (0x0BDA, _) => (
+            false,
+            Some("Realtek Bluetooth requires Windows host firmware — use BLE Native."),
+        ),
+        (0x0E8D, _) | (0x13D3, _) => (
+            false,
+            Some("MediaTek built-in Bluetooth requires Windows host firmware — use BLE Native."),
+        ),
+        (0x0CF3, _) | (0x0489, _) => (
+            false,
+            Some(
+                "Qualcomm/Atheros built-in Bluetooth requires Windows host firmware — use BLE Native.",
+            ),
+        ),
+        (0x33FA, 0x0001) => (
+            false,
+            Some("Barrot brbtusb filter driver blocks WinUSB (Code 10) — use BLE Native."),
+        ),
+        _ => (
+            false,
+            Some("Unverified chipset for raw WinUSB HCI — use BLE Native."),
+        ),
+    }
 }
 
 /// Tracks `(vid << 16) | pid` of the dongle currently claimed by `WinUsbHciTransport`
@@ -102,8 +147,11 @@ pub fn detect_winusb_dongles() -> Vec<WinUsbDongleInfo> {
             continue;
         }
 
+        let (compatible, reason) = classify_winusb_dongle(info.vendor_id(), info.product_id());
         let dev_key = (u32::from(info.vendor_id()) << 16) | u32::from(info.product_id());
-        let winusb_ready = if active_key != 0 && dev_key == active_key {
+        let winusb_ready = if !compatible {
+            false
+        } else if active_key != 0 && dev_key == active_key {
             true
         } else {
             info.open().and_then(|dev| dev.claim_interface(0)).is_ok()
@@ -121,6 +169,8 @@ pub fn detect_winusb_dongles() -> Vec<WinUsbDongleInfo> {
                 .unwrap_or("USB Bluetooth Dongle")
                 .to_string(),
             winusb_ready,
+            compatible,
+            incompatibility_reason: reason.map(str::to_string),
         });
     }
 
@@ -350,6 +400,11 @@ impl WinUsbHciTransport {
                 });
 
             if !is_bt {
+                continue;
+            }
+
+            let (compatible, _) = classify_winusb_dongle(info.vendor_id(), info.product_id());
+            if !compatible {
                 continue;
             }
 
@@ -1158,5 +1213,24 @@ mod tests {
         assert_eq!(conn, 0x0040);
         assert_eq!(att, 0x0015);
         assert_eq!(payload, vec![1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn classifies_compatible_and_incompatible_winusb_dongles() {
+        assert_eq!(classify_winusb_dongle(0x0A12, 0x0001), (true, None));
+
+        for (vid, pid) in [
+            (0x8087, 0x0032), // Intel AX210 built-in
+            (0x2357, 0x0604), // TP-Link UB500 (Realtek)
+            (0x0BDA, 0x8771), // Generic Realtek
+            (0x0E8D, 0x0616), // MediaTek built-in
+            (0x0CF3, 0xE300), // Qualcomm/Atheros built-in
+            (0x33FA, 0x0001), // Barrot
+            (0x1234, 0x5678), // Unverified
+        ] {
+            let (compatible, reason) = classify_winusb_dongle(vid, pid);
+            assert!(!compatible, "{vid:04X}:{pid:04X} must be blocked");
+            assert!(reason.is_some());
+        }
     }
 }

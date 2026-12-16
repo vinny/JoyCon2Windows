@@ -72,16 +72,21 @@ export function SettingsDrawer({
       setDongles(list);
       setZadigInstalled(hasZadig);
       setHasScannedUsb(true);
-      const readyCount = list.filter((d) => d.winusb_ready).length;
+      const readyCount = list.filter((d) => d.compatible && d.winusb_ready).length;
+      const compatibleCount = list.filter((d) => d.compatible).length;
       if (list.length === 0) {
         setScanMessage("No USB Bluetooth dongle detected.");
       } else if (readyCount > 0) {
         setScanMessage(
-          `Found ${list.length} USB Bluetooth adapter(s) — ${readyCount} ready with WinUSB.`,
+          `Found ${readyCount} compatible WinUSB Bluetooth dongle(s) ready.`,
+        );
+      } else if (compatibleCount > 0) {
+        setScanMessage(
+          `Found ${compatibleCount} compatible USB dongle(s) — bind to WinUSB with Zadig.`,
         );
       } else {
         setScanMessage(
-          `Found ${list.length} USB Bluetooth adapter(s), none bound to WinUSB yet.`,
+          `Found ${list.length} Bluetooth adapter(s), none compatible with WinUSB Direct. Use BLE Native.`,
         );
       }
     } catch (err) {
@@ -119,7 +124,9 @@ export function SettingsDrawer({
 
   if (!open) return null;
 
-  const readyDongle = dongles.find((d) => d.winusb_ready);
+  const readyDongle = dongles.find((d) => d.compatible && d.winusb_ready);
+  const compatibleDongle = dongles.find((d) => d.compatible);
+  const canEnableWinUsb = Boolean(readyDongle) || status.transport_mode === "winusb_direct";
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-[1px]">
@@ -236,12 +243,18 @@ export function SettingsDrawer({
 
               <button
                 type="button"
+                disabled={!canEnableWinUsb}
+                title={
+                  canEnableWinUsb
+                    ? "Switch to WinUSB Direct (133 Hz)"
+                    : "Requires a compatible WinUSB-ready dongle (e.g. CSR8510 0A12:0001)"
+                }
                 onClick={() => {
-                  if (status.transport_mode !== "winusb_direct") {
+                  if (status.transport_mode !== "winusb_direct" && readyDongle) {
                     setConfirmWinUsb(true);
                   }
                 }}
-                className={`flex flex-col items-start gap-1 rounded-md border px-3 py-2.5 text-left transition-colors ${
+                className={`flex flex-col items-start gap-1 rounded-md border px-3 py-2.5 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
                   status.transport_mode === "winusb_direct"
                     ? "border-[#22d3ee] bg-[#1a2228] text-[#edeef0]"
                     : "border-[#272b33] bg-[#17191d] text-[#9298a4] hover:border-[#343944]"
@@ -252,7 +265,7 @@ export function SettingsDrawer({
                   WinUSB Direct
                 </span>
                 <span className="font-mono-tech text-[11px] text-[#767c89]">
-                  HCI · 133 Hz (Exp.)
+                  {readyDongle ? "HCI · 133 Hz (Exp.)" : "Needs compatible dongle"}
                 </span>
               </button>
             </div>
@@ -268,10 +281,10 @@ export function SettingsDrawer({
                     </div>
                     <p className="text-[11px] leading-relaxed text-[#fde68a]/90">
                       Binding a dongle to WinUSB does not harm the hardware and is fully reversible,
-                      but Windows will stop using it for other Bluetooth devices (headphones, mice,
-                      keyboards) while WinUSB is active. Experimental: requires a dongle with
-                      on-chip firmware (e.g. CSR8510); Realtek/Intel dongles that need host firmware
-                      uploads (such as TP-Link UB500) will not scan under raw WinUSB.
+                      but Windows will stop using it for other Bluetooth devices while WinUSB is
+                      active. Never bind your PC&apos;s built-in Bluetooth adapter (Intel, Realtek,
+                      MediaTek, Qualcomm) — use a dedicated compatible dongle such as a genuine
+                      TP-Link UB400 (CSR8510).
                     </p>
                   </div>
                 </div>
@@ -325,33 +338,56 @@ export function SettingsDrawer({
                     return (
                       <div
                         key={id}
-                        className="flex items-center justify-between gap-2 rounded border border-[#272b33] bg-[#121418] px-2.5 py-2"
+                        className="space-y-1 rounded border border-[#272b33] bg-[#121418] px-2.5 py-2"
                       >
-                        <div className="min-w-0">
-                          <div className="truncate text-[11px] font-medium text-[#edeef0]">
-                            {d.product}
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="truncate text-[11px] font-medium text-[#edeef0]">
+                              {d.product}
+                            </div>
+                            <div className="font-mono-tech text-[10px] text-[#6e7482]">
+                              {d.manufacturer} · {id.toUpperCase()}
+                            </div>
                           </div>
-                          <div className="font-mono-tech text-[10px] text-[#6e7482]">
-                            {d.manufacturer} · {id.toUpperCase()}
-                          </div>
+                          <span
+                            className={`shrink-0 rounded px-1.5 py-0.5 font-mono-tech text-[10px] font-medium ${
+                              d.compatible && d.winusb_ready
+                                ? "bg-[#34d399]/15 text-[#34d399]"
+                                : d.compatible
+                                  ? "bg-[#f59e0b]/15 text-[#f59e0b]"
+                                  : "bg-[#fb7185]/15 text-[#fb7185]"
+                            }`}
+                          >
+                            {d.compatible && d.winusb_ready
+                              ? "WinUSB Ready"
+                              : d.compatible
+                                ? "Needs WinUSB"
+                                : "Incompatible"}
+                          </span>
                         </div>
-                        <span
-                          className={`shrink-0 rounded px-1.5 py-0.5 font-mono-tech text-[10px] font-medium ${
-                            d.winusb_ready
-                              ? "bg-[#34d399]/15 text-[#34d399]"
-                              : "bg-[#f59e0b]/15 text-[#f59e0b]"
-                          }`}
-                        >
-                          {d.winusb_ready ? "WinUSB Ready" : "Needs WinUSB"}
-                        </span>
+                        {!d.compatible && d.incompatibility_reason && (
+                          <p className="text-[10px] leading-snug text-[#8e94a0]">
+                            {d.incompatibility_reason}
+                          </p>
+                        )}
                       </div>
                     );
                   })}
                 </div>
               )}
 
-              {/* Zadig check + auto-download/launch with confirmation when no WinUSB dongle is ready */}
-              {!readyDongle && (
+              {/* Zadig setup only shown when a compatible dongle is detected; otherwise show safe guidance */}
+              {!readyDongle && !compatibleDongle && (
+                <p className="border-t border-[#242830] pt-2.5 text-[11px] leading-relaxed text-[#8e94a0]">
+                  WinUSB Direct is locked until a compatible external USB Bluetooth dongle (such as
+                  a genuine TP-Link UB400 / CSR8510{" "}
+                  <code className="font-mono-tech text-[#c7cbd4]">0A12:0001</code>) is detected.
+                  Never bind your PC&apos;s built-in Bluetooth adapter — keep it on{" "}
+                  <strong className="text-[#c7cbd4]">BLE Native</strong>.
+                </p>
+              )}
+
+              {!readyDongle && compatibleDongle && (
                 <div className="space-y-2 border-t border-[#242830] pt-2.5 text-[#9298a4]">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-medium text-[#edeef0]">
@@ -368,8 +404,16 @@ export function SettingsDrawer({
                   </div>
 
                   <ol className="list-decimal space-y-1 pl-4 text-[11px] leading-relaxed">
-                    <li>Plug in a dedicated USB Bluetooth dongle (kept separate from Windows BT).</li>
-                    <li>Open Zadig, select the dongle (Options → List All Devices if hidden), and install WinUSB.</li>
+                    <li>
+                      Open Zadig and select ONLY{" "}
+                      <strong className="text-[#edeef0]">
+                        {compatibleDongle.product} (
+                        {compatibleDongle.vendor_id.toString(16).padStart(4, "0").toUpperCase()}:
+                        {compatibleDongle.product_id.toString(16).padStart(4, "0").toUpperCase()})
+                      </strong>{" "}
+                      — never select your PC&apos;s built-in Bluetooth adapter.
+                    </li>
+                    <li>Replace its driver with WinUSB (Options → List All Devices if hidden).</li>
                     <li>Click Scan USB above to verify WinUSB Ready, then select WinUSB Direct.</li>
                   </ol>
 

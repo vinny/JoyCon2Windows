@@ -31,6 +31,8 @@ export interface WinUsbDongleInfo {
   manufacturer: string;
   product: string;
   winusb_ready: boolean;
+  compatible: boolean;
+  incompatibility_reason: string | null;
 }
 
 export interface PersistedPrefs {
