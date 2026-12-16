@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.3] - 2026-12-16
+
+### Fixed
+- Calibrated Joy-Con 2 battery percentage reading from BLE input report offset `31..=32` using empirically verified full-charge ADC bounds (`3100`–`3620`).
+
 ## [0.0.2] - 2026-12-16
 
 ### Added
