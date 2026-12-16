@@ -1,0 +1,70 @@
+@import "tailwindcss";
+
+:root {
+  --surface-shell: #111214;
+  --surface-bay: #17191d;
+  --surface-raised: #1f2228;
+  --border-hairline: #272b33;
+  --border-strong: #343944;
+  --text-primary: #edeef0;
+  --text-secondary: #9298a4;
+  --text-muted: #5e6470;
+  --rail-left: #22d3ee;
+  --rail-right: #fb7185;
+  --status-ok: #34d399;
+  --status-warn: #f59e0b;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: var(--surface-shell);
+  color: var(--text-primary);
+  font-family: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  user-select: none;
+  overflow: hidden;
+}
+
+.font-display {
+  font-family: "Space Grotesk", "IBM Plex Sans", sans-serif;
+}
+
+.font-mono-tech {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom machined range slider */
+input[type="range"].hardware-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  background: #272b33;
+  border-radius: 2px;
+  outline: none;
+}
+
+input[type="range"].hardware-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  background: #edeef0;
+  border: 1px solid #111214;
+  cursor: pointer;
+  transition: transform 120ms ease, background-color 120ms ease;
+}
+
+input[type="range"].hardware-slider::-webkit-slider-thumb:hover {
+  background: #ffffff;
+  transform: scale(1.08);
+}
