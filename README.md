@@ -1,5 +1,9 @@
 # JoyCon2Windows
 
+[![CI](https://github.com/vinny/JoyCon2Windows/actions/workflows/ci.yml/badge.svg)](https://github.com/vinny/JoyCon2Windows/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/vinny/JoyCon2Windows)](https://github.com/vinny/JoyCon2Windows/releases/latest)
+[![VirusTotal](https://img.shields.io/badge/VirusTotal-Release%20Scans-394EFF?logo=virustotal&logoColor=white)](https://github.com/vinny/JoyCon2Windows/releases/latest)
+
 JoyCon2Windows connects a pair of Nintendo Switch 2 Joy-Con 2 controllers (Left and Right) to a Windows PC and combines them into a single virtual Xbox 360 (XInput) controller.
 
 > [!NOTE]
@@ -35,6 +39,11 @@ JoyCon2Windows connects a pair of Nintendo Switch 2 Joy-Con 2 controllers (Left 
 1. Install the [ViGEmBus driver](https://github.com/nefarius/ViGEmBus/releases/latest) if you do not already have it installed.
 2. Download the latest Windows installer (`.exe` or `.msi`) from the [Releases page](https://github.com/vinny/JoyCon2Windows/releases/latest).
 3. Run the installer and launch `JoyCon2Windows`.
+
+> [!NOTE]
+> **Browser / SmartScreen warnings & VirusTotal false positives:** Release binaries are built automatically by GitHub Actions and are not digitally signed with a commercial code-signing certificate. Because of this, browsers (Edge/Chrome) and Windows SmartScreen may warn that the installer is unrecognized, and 1–2 heuristic antivirus engines on VirusTotal (commonly *Arctic Wolf* or *SecureAge*) may flag unsigned Rust/NSIS installers as false positives.
+>
+> Every release includes a `SHA256SUMS.txt` file and direct VirusTotal links in the release notes so you can verify file integrity (`Get-FileHash <installer> -Algorithm SHA256` in PowerShell), or you can build the app directly from source.
 
 ## Usage
 

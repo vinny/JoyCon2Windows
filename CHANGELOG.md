@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Automatic `SHA256SUMS.txt` checksum generation and upload on every GitHub Release.
+- Optional VirusTotal API v3 integration in `.github/workflows/release.yml` (via `VIRUSTOTAL_API_KEY` secret) attaching direct VirusTotal report links and SHA-256 hashes to release notes.
+- CI, Release, and VirusTotal badges plus unsigned-installer / false-positive verification note in `README.md`.
+
 ## [0.0.5] - 2026-12-16
 
 ### Added

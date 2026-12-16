@@ -41,6 +41,7 @@ jobs:
         run: cargo test --manifest-path src-tauri/Cargo.toml
 
       - name: Build and publish Tauri release
+        id: tauri-release
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -50,3 +51,66 @@ jobs:
           releaseBody: "See `CHANGELOG.md` for what changed in this release."
           releaseDraft: false
           prerelease: false
+
+      - name: Generate and upload SHA256SUMS.txt and scan with VirusTotal
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VIRUSTOTAL_API_KEY: ${{ secrets.VIRUSTOTAL_API_KEY }}
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json | ConvertFrom-Json).version
+          $tag = "v$version"
+
+          $bundleFiles = @()
+          foreach ($dir in @("src-tauri/target/release/bundle/nsis", "src-tauri/target/release/bundle/msi")) {
+            if (Test-Path $dir) {
+              $bundleFiles += Get-ChildItem -Path $dir -File | Where-Object { $_.Extension -in @(".exe", ".msi") }
+            }
+          }
+
+          if ($bundleFiles.Count -eq 0) {
+            Write-Warning "No installer files found to hash."
+            exit 0
+          }
+
+          $checksumLines = @()
+          $tableRows = @()
+
+          foreach ($file in $bundleFiles) {
+            $hash = (Get-FileHash -Path $file.FullName -Algorithm SHA256).Hash.ToLower()
+            $checksumLines += "$hash  $($file.Name)"
+
+            $vtUrl = "https://www.virustotal.com/gui/file/$hash"
+            $vtCell = "[View on VirusTotal]($vtUrl)"
+
+            if (-not [string]::IsNullOrWhiteSpace($env:VIRUSTOTAL_API_KEY)) {
+              try {
+                Write-Host "Uploading $($file.Name) to VirusTotal API v3..."
+                $curlOut = curl.exe -sS -X POST "https://www.virustotal.com/api/v3/files" `
+                  -H "x-apikey: $($env:VIRUSTOTAL_API_KEY)" `
+                  -F "file=@$($file.FullName)"
+                Write-Host "VirusTotal response for $($file.Name): $curlOut"
+              } catch {
+                Write-Warning "VirusTotal upload failed for $($file.Name): $_"
+              }
+            } else {
+              Write-Host "VIRUSTOTAL_API_KEY secret is not configured; skipping API upload."
+            }
+
+            $tableRows += "| ``$($file.Name)`` | ``$hash`` | $vtCell |"
+          }
+
+          $checksumLines | Set-Content -Path "SHA256SUMS.txt" -Encoding UTF8
+          gh release upload $tag "SHA256SUMS.txt" --clobber
+
+          $notes = @(
+            "See ``CHANGELOG.md`` for what changed in this release.",
+            "",
+            "### Checksums & VirusTotal",
+            "",
+            "| File | SHA-256 | VirusTotal |",
+            "| :--- | :--- | :--- |"
+          ) + $tableRows
+
+          $notes | Set-Content -Path "release_notes.md" -Encoding UTF8
+          gh release edit $tag --notes-file "release_notes.md"
