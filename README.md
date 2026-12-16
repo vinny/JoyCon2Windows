@@ -45,9 +45,18 @@ JoyCon2Windows connects a pair of Nintendo Switch 2 Joy-Con 2 controllers (Left 
 
 ### Using WinUSB Direct (133 Hz)
 
+> [!IMPORTANT]
+> Switching a USB Bluetooth dongle to `WinUSB` does not modify its firmware or harm the hardware, and it is completely reversible. However, while the `WinUSB` driver is active, Windows cannot use that dongle for regular Bluetooth devices (headphones, mice, keyboards). Use a spare, dedicated USB Bluetooth dongle and leave your PC's main Bluetooth adapter untouched.
+
 1. Plug in a spare USB Bluetooth dongle that you do not need for normal Windows Bluetooth devices.
 2. Open Zadig, pick the dongle, and replace its driver with `WinUSB`.
 3. Open **Settings** in JoyCon2Windows, click **Scan USB** to confirm detection, and switch the transport mode to **WinUSB Direct**.
+
+#### Reverting a dongle back to normal Windows Bluetooth
+
+1. Open **Device Manager** and expand **Universal Serial Bus devices**.
+2. Right-click the dongle, select **Uninstall device**, and check **Attempt to remove the driver for this device** if shown.
+3. Unplug the dongle and plug it back in. Windows will automatically reinstall the default Bluetooth driver.
 
 ## How it works
 

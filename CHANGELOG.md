@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Confirmation warning when switching to **WinUSB Direct** in Settings explaining dedicated dongle behavior and that the change is safe and reversible.
+- Step-by-step instructions to revert a WinUSB-bound Bluetooth dongle back to the default Windows Bluetooth driver (in both Settings and `README.md`).
+
 ## [0.0.3] - 2026-12-16
 
 ### Fixed

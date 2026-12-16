@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
+  AlertTriangle,
   Bluetooth,
   CheckCircle2,
   Clock,
   RefreshCw,
+  RotateCcw,
   Sliders,
   Usb,
   X,
@@ -43,6 +45,7 @@ export function SettingsDrawer({
 }: SettingsDrawerProps) {
   const [dongles, setDongles] = useState<WinUsbDongleInfo[]>([]);
   const [checkingDongles, setCheckingDongles] = useState(false);
+  const [confirmWinUsb, setConfirmWinUsb] = useState(false);
 
   const refreshDongles = async () => {
     setCheckingDongles(true);
@@ -59,6 +62,8 @@ export function SettingsDrawer({
   useEffect(() => {
     if (open) {
       void refreshDongles();
+    } else {
+      setConfirmWinUsb(false);
     }
   }, [open]);
 
@@ -136,7 +141,10 @@ export function SettingsDrawer({
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
-                onClick={() => onChangeTransport("ble_native")}
+                onClick={() => {
+                  setConfirmWinUsb(false);
+                  onChangeTransport("ble_native");
+                }}
                 className={`flex flex-col items-start gap-1 rounded-md border px-3 py-2.5 text-left transition-colors ${
                   status.transport_mode === "ble_native"
                     ? "border-[#22d3ee] bg-[#1a2228] text-[#edeef0]"
@@ -154,7 +162,11 @@ export function SettingsDrawer({
 
               <button
                 type="button"
-                onClick={() => onChangeTransport("winusb_direct")}
+                onClick={() => {
+                  if (status.transport_mode !== "winusb_direct") {
+                    setConfirmWinUsb(true);
+                  }
+                }}
                 className={`flex flex-col items-start gap-1 rounded-md border px-3 py-2.5 text-left transition-colors ${
                   status.transport_mode === "winusb_direct"
                     ? "border-[#22d3ee] bg-[#1a2228] text-[#edeef0]"
@@ -171,8 +183,46 @@ export function SettingsDrawer({
               </button>
             </div>
 
-            {/* WinUSB detection status + 3-step setup guide */}
-            <div className="rounded-md border border-[#242830] bg-[#17191d] p-3 text-xs">
+            {/* Confirmation alert when switching to WinUSB Direct */}
+            {confirmWinUsb && status.transport_mode !== "winusb_direct" && (
+              <div className="space-y-2.5 rounded-md border border-[#f59e0b]/40 bg-[#f59e0b]/10 p-3 text-xs text-[#fde68a]">
+                <div className="flex items-start gap-2">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#f59e0b]" />
+                  <div className="space-y-1">
+                    <div className="font-medium text-[#fef3c7]">
+                      Dedicated USB Bluetooth dongle required
+                    </div>
+                    <p className="text-[11px] leading-relaxed text-[#fde68a]/90">
+                      Binding a dongle to WinUSB does not harm the hardware and is fully reversible,
+                      but Windows will stop using it for other Bluetooth devices (headphones, mice,
+                      keyboards) while WinUSB is active.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmWinUsb(false)}
+                    className="rounded border border-[#f59e0b]/30 px-2.5 py-1 text-[11px] text-[#fde68a] hover:bg-[#f59e0b]/15"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConfirmWinUsb(false);
+                      onChangeTransport("winusb_direct");
+                    }}
+                    className="rounded bg-[#f59e0b] px-2.5 py-1 text-[11px] font-semibold text-[#111214] hover:bg-[#fbbf24]"
+                  >
+                    Switch to WinUSB
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* WinUSB detection status + setup & revert guide */}
+            <div className="space-y-3 rounded-md border border-[#242830] bg-[#17191d] p-3 text-xs">
               {readyDongle ? (
                 <div className="flex items-start gap-2 text-[#34d399]">
                   <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
@@ -196,6 +246,24 @@ export function SettingsDrawer({
                   </ol>
                 </div>
               )}
+
+              <details className="border-t border-[#242830] pt-2.5 text-[#9298a4]">
+                <summary className="flex cursor-pointer list-none items-center gap-1.5 text-[11px] font-medium text-[#c7cbd4] hover:text-[#edeef0]">
+                  <RotateCcw className="h-3 w-3 text-[#8e94a0]" />
+                  <span>How to revert back to normal Windows Bluetooth</span>
+                </summary>
+                <ol className="mt-2 list-decimal space-y-1 pl-4 text-[11px] leading-relaxed text-[#8e94a0]">
+                  <li>Open Device Manager and expand Universal Serial Bus devices.</li>
+                  <li>
+                    Right-click the dongle, choose Uninstall device, and check &quot;Attempt to
+                    remove the driver for this device&quot;.
+                  </li>
+                  <li>
+                    Unplug and plug the dongle back in — Windows will automatically restore the
+                    default Bluetooth driver.
+                  </li>
+                </ol>
+              </details>
             </div>
           </div>
 
