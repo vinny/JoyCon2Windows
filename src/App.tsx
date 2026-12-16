@@ -5,6 +5,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   AlertTriangle,
   Bluetooth,
+  Coffee,
   ExternalLink,
   Gamepad2,
   Power,
@@ -21,6 +22,8 @@ import {
   setAutostartEnabled,
 } from "./lib/store";
 import type { AppStatus, ButtonLayout, TransportMode } from "./types";
+
+const KOFI_URL = "https://ko-fi.com/J3J51IS0BE";
 
 const INITIAL_STATUS: AppStatus = {
   left: { connected: false, battery_percent: null, is_charging: false, address: null },
@@ -313,16 +316,28 @@ export function App() {
           </div>
         </div>
 
-        {/* Discreet Sleep button */}
-        <button
-          type="button"
-          disabled={!anyConnected}
-          onClick={() => void handleSleep()}
-          className="inline-flex items-center gap-1.5 rounded-md border border-[#272b33] bg-[#17191d] px-3 py-1.5 text-xs font-medium text-[#c7cbd4] transition-colors hover:border-[#343944] hover:text-[#edeef0] disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          <Power className="h-3.5 w-3.5" />
-          <span>Sleep Controllers</span>
-        </button>
+        {/* Support + Sleep controls */}
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void openUrl(KOFI_URL)}
+            className="inline-flex items-center gap-1.5 rounded-md border border-[#272b33] bg-[#17191d] px-3 py-1.5 text-xs font-medium text-[#c7cbd4] transition-colors hover:border-[#fb7185]/60 hover:text-[#edeef0]"
+            title="Support on Ko-fi"
+          >
+            <Coffee className="h-3.5 w-3.5 text-[#fb7185]" />
+            <span>Support on Ko-fi</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={!anyConnected}
+            onClick={() => void handleSleep()}
+            className="inline-flex items-center gap-1.5 rounded-md border border-[#272b33] bg-[#17191d] px-3 py-1.5 text-xs font-medium text-[#c7cbd4] transition-colors hover:border-[#343944] hover:text-[#edeef0] disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <Power className="h-3.5 w-3.5" />
+            <span>Sleep Controllers</span>
+          </button>
+        </div>
       </footer>
 
       <SettingsDrawer

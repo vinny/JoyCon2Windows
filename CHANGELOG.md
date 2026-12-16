@@ -18,4 +18,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Direct WinUSB HCI transport (`transport/winusb_hci.rs`) using `nusb` for 133 Hz (7.5 ms connection interval) dongle detection and BLE control.
 - Hardware-inspired dark desktop interface with dual Joy-Con 2 SVG bays, real-time status/battery events, layout switch, sleep control, settings drawer, WinUSB 3-step setup guide, system tray with dynamic tooltip, autostart, local preference persistence, and inactivity auto-sleep timer.
 - GitHub Actions CI test workflow (`.github/workflows/ci.yml`) and automatic tag-based release workflow (`.github/workflows/release.yml`).
-- Human-written English `README.md` with architecture notes, usage instructions, and full third-party credits.
+- Human-written English `README.md` with architecture notes, usage instructions, full third-party credits, Ko-fi support button, and AI-assistance disclosure note (Gemini Neon).
+- Ko-fi support button in the desktop app footer bar.

@@ -5,6 +5,9 @@ JoyCon2Windows connects a pair of Nintendo Switch 2 Joy-Con 2 controllers (Left 
 > [!NOTE]
 > This app focuses strictly on XInput gamepad emulation. Optical mouse mode, motion sensors (gyroscope, accelerometer, magnetometer), ESP32-S3 bridges, and DualShock/DualSense emulation are intentionally out of scope.
 
+> [!NOTE]
+> This project was created with AI assistance using Gemini Neon and reviewed by me.
+
 ## Features
 
 - **Combined L + R emulation:** Merges Joy-Con 2 (L) and Joy-Con 2 (R) inputs into one virtual Xbox 360 gamepad through `ViGEmBus`.
@@ -80,6 +83,12 @@ cargo test --manifest-path src-tauri/Cargo.toml
 ### Releases
 
 Pushing a tag matching `v*` (for example `v0.1.0`) triggers `.github/workflows/release.yml`, which runs tests, builds the Windows installers (`.exe` and `.msi`), and publishes a GitHub Release.
+
+## Support
+
+If you find this project useful, you can support its development on Ko-fi:
+
+[![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/J3J51IS0BE)
 
 ## License
 
