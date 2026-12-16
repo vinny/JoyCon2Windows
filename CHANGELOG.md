@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.8] - 2026-12-16
+
+### Added
+- Made Bluetooth (BLE) requirement explicit in the main app status prompt and in `README.md` (intro and Requirements section).
+- Clear error reporting when a WinUSB Bluetooth dongle rejects the second Joy-Con 2 with `HCI 0x09: Connection Limit Exceeded` (common on 1-link CSR8510 clones).
+
+### Changed
+- Updated WinUSB hardware compatibility guidance in `README.md` with empirical dongle findings (genuine CSR8510 A10 vs 1-link clones, Realtek/Intel host firmware, and Barrot `brbtusb` filter driver).
+
+### Fixed
+- Added 40 ms HCI control command pacing and a `0x0006`–`0x000C` (7.5–15 ms) dual-link connection interval window in `winusb_hci.rs` for improved stability on CSR8510 dongles.
+
 ## [0.0.7] - 2026-12-16
 
 ### Changed

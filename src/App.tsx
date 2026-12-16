@@ -280,8 +280,10 @@ export function App() {
             "Both Joy-Con 2 controllers merged into virtual Xbox 360 slot."
           ) : anyConnected ? (
             "One Joy-Con 2 active. Click Scan to attach the second side."
+          ) : status.transport_mode === "ble_native" ? (
+            "Bluetooth required — make sure PC Bluetooth is on, hold SYNC on each Joy-Con 2 rail, then click Scan Controllers."
           ) : (
-            "Hold SYNC on each Joy-Con 2 rail, then click Scan Controllers."
+            "WinUSB Bluetooth dongle required — hold SYNC on each Joy-Con 2 rail, then click Scan Controllers."
           )}
         </p>
 

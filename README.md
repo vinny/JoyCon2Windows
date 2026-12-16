@@ -18,7 +18,7 @@
 
 </div>
 
-JoyCon2Windows connects a pair of Nintendo Switch 2 Joy-Con 2 controllers (Left and Right) to a Windows PC and combines them into a single virtual Xbox 360 (XInput) controller.
+JoyCon2Windows connects a pair of Nintendo Switch 2 Joy-Con 2 controllers (Left and Right) to a Windows PC over **Bluetooth (BLE)** and combines them into a single virtual Xbox 360 (XInput) controller.
 
 > [!NOTE]
 > This app focuses strictly on XInput gamepad emulation. Optical mouse mode, motion sensors (gyroscope, accelerometer, magnetometer), ESP32-S3 bridges, and DualShock/DualSense emulation are intentionally out of scope. If you need those features, check out these community projects:
@@ -44,9 +44,10 @@ JoyCon2Windows connects a pair of Nintendo Switch 2 Joy-Con 2 controllers (Left 
 
 ## Requirements
 
-- Windows 10 or Windows 11 (64-bit)
-- [ViGEmBus driver](https://github.com/nefarius/ViGEmBus/releases/latest) installed on the system (the app checks for it on startup and links to the installer if missing)
-- A Bluetooth Low Energy (BLE) adapter, or a dedicated USB Bluetooth dongle bound to `WinUSB` (via [Zadig](https://zadig.akeo.ie/)) for 133 Hz mode
+- **Bluetooth (required):** A PC with built-in Bluetooth (BLE 4.0 or newer) or a USB Bluetooth dongle. Joy-Con 2 controllers only connect wirelessly over Bluetooth Low Energy — wired USB is not supported.
+- **Windows 10 or Windows 11 (64-bit)**
+- **[ViGEmBus driver](https://github.com/nefarius/ViGEmBus/releases/latest)** installed on the system (the app checks for it on startup and links to the installer if missing)
+- *(Optional, for experimental 133 Hz WinUSB mode)* A spare, dedicated USB Bluetooth dongle bound to `WinUSB` via [Zadig](https://zadig.akeo.ie/)
 
 ## Installation
 
@@ -72,7 +73,7 @@ JoyCon2Windows connects a pair of Nintendo Switch 2 Joy-Con 2 controllers (Left 
 > [!IMPORTANT]
 > Switching a USB Bluetooth dongle to `WinUSB` does not modify its firmware or harm the hardware, and it is completely reversible. However, while the `WinUSB` driver is active, Windows cannot use that dongle for regular Bluetooth devices (headphones, mice, keyboards). Use a spare, dedicated USB Bluetooth dongle and leave your PC's main Bluetooth adapter untouched.
 >
-> **Hardware compatibility:** Raw WinUSB HCI requires a Bluetooth dongle with self-contained on-chip firmware (such as **CSR8510** or **Barrot** adapters). Dongles that rely on the OS driver to upload proprietary RAM firmware on boot (such as **Realtek RTL8761BU / TP-Link UB500** or **Intel** adapters) will accept HCI commands but will not receive BLE packets under raw WinUSB — use **BLE Native** with those adapters instead.
+> **Hardware compatibility:** Raw WinUSB HCI requires a USB Bluetooth dongle with self-contained on-chip firmware and multi-link BLE support (such as a genuine **TP-Link UB400 / CSR8510 A10**). Note that some cheap unbranded CSR8510 clones (`0A12:0001`) only allow **1 simultaneous BLE connection** in firmware and will reject the second Joy-Con (`HCI 0x09: Connection Limit Exceeded`). Dongles that rely on host-side RAM firmware uploads (such as **Realtek RTL8761BU / TP-Link UB500** or **Intel** adapters) or persistent vendor filter drivers (such as **Barrot `33FA:0001`**) do not work under raw WinUSB — use **BLE Native** with those adapters instead.
 
 1. Plug in a spare USB Bluetooth dongle that you do not need for normal Windows Bluetooth devices.
 2. Open Zadig, pick the dongle, and replace its driver with `WinUSB`.
