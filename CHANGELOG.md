@@ -20,3 +20,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - GitHub Actions CI test workflow (`.github/workflows/ci.yml`) and automatic tag-based release workflow (`.github/workflows/release.yml`).
 - Human-written English `README.md` with architecture notes, usage instructions, full third-party credits, Ko-fi support button, and AI-assistance disclosure note (Gemini Neon).
 - Ko-fi support button in the desktop app footer bar.
+- Authentic Nintendo Switch 2 Joy-Con Grip silhouette (`SwitchGripDock`) with vertical slide-in rail animations and magnetic rail flash on connect.
+- Local offline fonts via `@fontsource` (`Space Grotesk`, `IBM Plex Sans`, `JetBrains Mono`) removing external CDN dependencies.
+- Radial deadzone visual preview inside Settings drawer and single-instance enforcement (`tauri-plugin-single-instance`).
+
+### Fixed
+- Corrected Joy-Con 2 BLE command characteristic UUID (`649d4ac9-8eb7-4e6c-af44-1ea54fe5f005`), Player LED (8-byte) and Feature Select (4-byte two-step) subcommands, and `GattSession::SetMaintainConnection(true)` for stable unpaired Windows BLE sessions.
+- Fixed analog stick Y-axis orientation for XInput on both Left and Right Joy-Con 2 controllers.
+- Fixed `Sleep Controllers` to turn off Player LEDs and explicitly `Close()` WinRT GATT handles in parallel on both sides without triggering auto-reconnect.
+- Eliminated synchronous `block_on` in `on_window_event`, handled `RecvError::Lagged` in the transport listener, added concurrent scan guard, honored `--minimized` autostart flag, sanitized `NaN` deadzone inputs, and fixed React StrictMode event listener cleanup.
+
+### Security & Performance
+- Enabled strict Content Security Policy (CSP) in `tauri.conf.json` and scoped `opener:allow-open-url` to ViGEmBus and Ko-fi URLs only.
+- Replaced heap-allocated `Vec<u8>` BLE input buffers with stack-allocated `[u8; 64]` packets and swapped hot-path `tokio::sync::Mutex` locks for atomics and `std::sync::Mutex`.
+- Added `ViGEmBus` state deduplication to skip redundant driver IOCTLs when controllers are idle, consolidated startup IPC into a single `apply_preferences` call, and debounced deadzone persistence writes.
