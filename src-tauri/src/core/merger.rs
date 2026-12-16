@@ -6,19 +6,14 @@ use crate::core::calibration::StickCalibration;
 use crate::core::protocol::{InputReport, JoyConSide, RawButtons};
 
 /// Face button layout mapping mode.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ButtonLayout {
     /// Swaps A↔B and X↔Y so physical positions match an Xbox 360 controller.
+    #[default]
     Xbox,
     /// Preserves Nintendo labels directly (A->A, B->B, X->X, Y->Y).
     Nintendo,
-}
-
-impl Default for ButtonLayout {
-    fn default() -> Self {
-        Self::Xbox
-    }
 }
 
 /// Platform-agnostic Xbox 360 gamepad state ready to be sent to ViGEmBus.

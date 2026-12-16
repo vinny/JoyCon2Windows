@@ -161,9 +161,9 @@ impl JoyConTransport for WinRtBleTransport {
                                                     mfg_side_hint = Some(JoyConSide::Left);
                                                 } else if bytes.windows(2).any(|w| w == [0x66, 0x20] || w == [0x20, 0x66]) {
                                                     mfg_side_hint = Some(JoyConSide::Right);
-                                                } else if bytes.iter().any(|&b| b == 0x67) {
+                                                } else if bytes.contains(&0x67) {
                                                     mfg_side_hint = Some(JoyConSide::Left);
-                                                } else if bytes.iter().any(|&b| b == 0x66) {
+                                                } else if bytes.contains(&0x66) {
                                                     mfg_side_hint = Some(JoyConSide::Right);
                                                 }
                                             }

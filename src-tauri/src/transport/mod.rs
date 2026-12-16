@@ -8,17 +8,12 @@ use tokio::sync::broadcast;
 
 use crate::core::protocol::JoyConSide;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TransportMode {
+    #[default]
     BleNative,
     WinusbDirect,
-}
-
-impl Default for TransportMode {
-    fn default() -> Self {
-        Self::BleNative
-    }
 }
 
 impl TransportMode {
