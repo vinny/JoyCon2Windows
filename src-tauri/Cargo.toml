@@ -1,0 +1,47 @@
+[package]
+name = "joycon2windows"
+version = "0.1.0"
+description = "Connect Nintendo Switch 2 Joy-Con 2 (L & R) controllers on Windows as a single Xbox 360 XInput gamepad"
+authors = ["JoyCon2Windows Contributors"]
+license = "MIT"
+edition = "2021"
+
+[lib]
+name = "joycon2windows_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-autostart = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-store = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+uuid = "1"
+thiserror = "2"
+log = "0.4"
+env_logger = "0.11"
+async-trait = "0.1"
+nusb = "0.1"
+
+[target.'cfg(windows)'.dependencies]
+vigem-client = "0.1"
+windows = { version = "0.58", features = [
+  "Devices_Bluetooth",
+  "Devices_Bluetooth_Advertisement",
+  "Devices_Bluetooth_GenericAttributeProfile",
+  "Foundation",
+  "Foundation_Collections",
+  "Storage_Streams",
+] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

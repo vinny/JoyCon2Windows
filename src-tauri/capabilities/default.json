@@ -1,0 +1,12 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Default capability for JoyCon2Windows main window",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "autostart:default",
+    "opener:default",
+    "store:default"
+  ]
+}
