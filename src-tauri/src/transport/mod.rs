@@ -22,6 +22,20 @@ impl Default for TransportMode {
 }
 
 impl TransportMode {
+    pub fn to_u8(self) -> u8 {
+        match self {
+            Self::BleNative => 0,
+            Self::WinusbDirect => 1,
+        }
+    }
+
+    pub fn from_u8(val: u8) -> Self {
+        match val {
+            1 => Self::WinusbDirect,
+            _ => Self::BleNative,
+        }
+    }
+
     pub fn nominal_hz(&self) -> u16 {
         match self {
             Self::BleNative => 70,
@@ -41,6 +55,7 @@ impl TransportMode {
 pub struct DiscoveredDevice {
     pub address: u64,
     pub address_formatted: String,
+    pub address_is_random: bool,
     pub name: String,
     pub side: JoyConSide,
     pub rssi: i16,
@@ -60,10 +75,29 @@ impl DiscoveredDevice {
     }
 }
 
-#[derive(Debug, Clone)]
+/// Stack-allocated transport packet to avoid heap allocations on the 70–133 Hz hot path.
+#[derive(Debug, Clone, Copy)]
 pub struct TransportPacket {
     pub side: JoyConSide,
-    pub raw: Vec<u8>,
+    pub raw: [u8; 64],
+    pub len: u8,
+}
+
+impl TransportPacket {
+    pub fn from_slice(side: JoyConSide, data: &[u8]) -> Self {
+        let mut raw = [0u8; 64];
+        let copy_len = data.len().min(raw.len());
+        raw[..copy_len].copy_from_slice(&data[..copy_len]);
+        Self {
+            side,
+            raw,
+            len: copy_len as u8,
+        }
+    }
+
+    pub fn as_slice(&self) -> &[u8] {
+        &self.raw[..usize::from(self.len)]
+    }
 }
 
 #[derive(Debug, Clone)]

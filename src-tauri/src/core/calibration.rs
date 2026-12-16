@@ -50,13 +50,17 @@ impl StickCalibration {
     /// Normalizes a raw 12-bit stick reading into XInput `(x, y)` `i16` values (`-32768..=32767`).
     ///
     /// - Applies radial deadzone (`deadzone_percent` in `0.0..=20.0`).
-    /// - Joy-Con 2 raw Y axis is inverted relative to XInput (+Y is up in XInput).
+    /// - Joy-Con 2 raw Y increases upward, matching XInput (+Y = up).
     pub fn normalize(&self, raw: RawStick, deadzone_percent: f32) -> (i16, i16) {
         let nx = normalize_axis(raw.x, self.center_x, self.min_x, self.max_x);
-        // Raw Joy-Con 2 Y is inverted relative to XInput (+Y = up).
-        let ny = -normalize_axis(raw.y, self.center_y, self.min_y, self.max_y);
+        let ny = normalize_axis(raw.y, self.center_y, self.min_y, self.max_y);
 
-        let deadzone = (deadzone_percent.clamp(0.0, 20.0)) / 100.0;
+        let safe_dz = if deadzone_percent.is_finite() {
+            deadzone_percent.clamp(0.0, 20.0)
+        } else {
+            8.0
+        };
+        let deadzone = safe_dz / 100.0;
         let magnitude = (nx * nx + ny * ny).sqrt();
 
         if magnitude <= deadzone || magnitude == 0.0 {
@@ -115,14 +119,14 @@ mod tests {
     }
 
     #[test]
-    fn y_axis_is_inverted_for_xinput() {
+    fn y_axis_maps_up_positive_and_down_negative_for_xinput() {
         let cal = StickCalibration::default();
-        // Low raw Y -> positive XInput Y (stick pushed up)
-        let (_, y_up) = cal.normalize(RawStick { x: 2048, y: 600 }, 0.0);
+        // High raw Y -> positive XInput Y (stick pushed up)
+        let (_, y_up) = cal.normalize(RawStick { x: 2048, y: 3496 }, 0.0);
         assert_eq!(y_up, i16::MAX);
 
-        // High raw Y -> negative XInput Y (stick pushed down)
-        let (_, y_down) = cal.normalize(RawStick { x: 2048, y: 3496 }, 0.0);
+        // Low raw Y -> negative XInput Y (stick pushed down)
+        let (_, y_down) = cal.normalize(RawStick { x: 2048, y: 600 }, 0.0);
         assert_eq!(y_down, i16::MIN);
     }
 

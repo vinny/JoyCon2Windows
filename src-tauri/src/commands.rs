@@ -1,12 +1,13 @@
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
+use std::sync::{Arc, Mutex as StdMutex};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
-use tokio::sync::Mutex;
+use tokio::sync::Mutex as AsyncMutex;
 
 use crate::core::merger::{ButtonLayout, ControllerMerger};
-use crate::core::protocol::{build_sleep_command, JoyConSide};
+use crate::core::protocol::{build_player_led_command, JoyConSide};
 use crate::core::vigem::{VirtualXbox360, VIGEMBUS_DOWNLOAD_URL};
 use crate::transport::winrt_ble::WinRtBleTransport;
 use crate::transport::winusb_hci::{detect_winusb_dongles, WinUsbDongleInfo, WinUsbHciTransport};
@@ -38,17 +39,32 @@ pub struct AppStatusDto {
     pub last_error: Option<String>,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+pub struct PreferencesDto {
+    pub layout: ButtonLayout,
+    pub transport_mode: TransportMode,
+    pub deadzone_percent: f32,
+    pub inactivity_minutes: u32,
+    pub minimize_to_tray: bool,
+}
+
 pub struct SharedAppState {
-    pub merger: Mutex<ControllerMerger>,
-    pub vigem: Mutex<Option<VirtualXbox360>>,
-    pub vigem_installed: Mutex<bool>,
-    pub transport: Mutex<Arc<dyn JoyConTransport>>,
-    pub transport_mode: Mutex<TransportMode>,
-    pub known_devices: Mutex<HashMap<JoyConSide, DiscoveredDevice>>,
-    pub inactivity_minutes: Mutex<u32>,
-    pub minimize_to_tray: Mutex<bool>,
-    pub scanning: Mutex<bool>,
-    pub last_error: Mutex<Option<String>>,
+    pub merger: StdMutex<ControllerMerger>,
+    pub vigem: StdMutex<Option<VirtualXbox360>>,
+    pub vigem_installed: AtomicBool,
+    pub transport: AsyncMutex<Arc<dyn JoyConTransport>>,
+    pub transport_mode: AtomicU8,
+    pub known_devices: StdMutex<HashMap<JoyConSide, DiscoveredDevice>>,
+    pub inactivity_minutes: AtomicU32,
+    pub minimize_to_tray: AtomicBool,
+    pub scanning: AtomicBool,
+    pub last_error: StdMutex<Option<String>>,
+}
+
+impl Default for SharedAppState {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl SharedAppState {
@@ -61,45 +77,65 @@ impl SharedAppState {
         let transport: Arc<dyn JoyConTransport> = Arc::new(WinRtBleTransport::new());
 
         Self {
-            merger: Mutex::new(ControllerMerger::default()),
-            vigem: Mutex::new(vigem),
-            vigem_installed: Mutex::new(vigem_installed),
-            transport: Mutex::new(transport),
-            transport_mode: Mutex::new(TransportMode::BleNative),
-            known_devices: Mutex::new(HashMap::new()),
-            inactivity_minutes: Mutex::new(15),
-            minimize_to_tray: Mutex::new(true),
-            scanning: Mutex::new(false),
-            last_error: Mutex::new(None),
+            merger: StdMutex::new(ControllerMerger::default()),
+            vigem: StdMutex::new(vigem),
+            vigem_installed: AtomicBool::new(vigem_installed),
+            transport: AsyncMutex::new(transport),
+            transport_mode: AtomicU8::new(TransportMode::BleNative.to_u8()),
+            known_devices: StdMutex::new(HashMap::new()),
+            inactivity_minutes: AtomicU32::new(15),
+            minimize_to_tray: AtomicBool::new(true),
+            scanning: AtomicBool::new(false),
+            last_error: StdMutex::new(None),
         }
     }
 
-    pub async fn snapshot(&self) -> AppStatusDto {
-        let merger = self.merger.lock().await;
-        let known = self.known_devices.lock().await;
-        let transport_mode = *self.transport_mode.lock().await;
-        let inactivity_minutes = *self.inactivity_minutes.lock().await;
-        let minimize_to_tray = *self.minimize_to_tray.lock().await;
-        let vigem_installed = *self.vigem_installed.lock().await;
-        let scanning = *self.scanning.lock().await;
-        let last_error = self.last_error.lock().await.clone();
+    pub fn current_transport_mode(&self) -> TransportMode {
+        TransportMode::from_u8(self.transport_mode.load(Ordering::Acquire))
+    }
 
+    pub fn set_last_error(&self, err: Option<String>) {
+        if let Ok(mut guard) = self.last_error.lock() {
+            *guard = err;
+        }
+    }
+
+    pub fn snapshot(&self) -> AppStatusDto {
+        let transport_mode = self.current_transport_mode();
+        let inactivity_minutes = self.inactivity_minutes.load(Ordering::Relaxed);
+        let minimize_to_tray = self.minimize_to_tray.load(Ordering::Relaxed);
+        let vigem_installed = self.vigem_installed.load(Ordering::Relaxed);
+        let scanning = self.scanning.load(Ordering::Relaxed);
+        let last_error = self.last_error.lock().ok().and_then(|g| g.clone());
+
+        let (left_addr, right_addr) = self
+            .known_devices
+            .lock()
+            .map(|known| {
+                (
+                    known
+                        .get(&JoyConSide::Left)
+                        .map(|d| d.address_formatted.clone()),
+                    known
+                        .get(&JoyConSide::Right)
+                        .map(|d| d.address_formatted.clone()),
+                )
+            })
+            .unwrap_or((None, None));
+
+        let merger = self.merger.lock().expect("merger mutex poisoned");
         AppStatusDto {
             left: SideStatusDto {
                 connected: merger.is_connected(JoyConSide::Left),
                 battery_percent: merger.battery(JoyConSide::Left),
                 is_charging: merger.is_charging(JoyConSide::Left),
-                address: known
-                    .get(&JoyConSide::Left)
-                    .map(|d| d.address_formatted.clone()),
+                address: left_addr,
             },
             right: SideStatusDto {
                 connected: merger.is_connected(JoyConSide::Right),
                 battery_percent: merger.battery(JoyConSide::Right),
                 is_charging: merger.is_charging(JoyConSide::Right),
-                address: known
-                    .get(&JoyConSide::Right)
-                    .map(|d| d.address_formatted.clone()),
+                address: right_addr,
             },
             layout: merger.layout(),
             transport_mode,
@@ -114,30 +150,101 @@ impl SharedAppState {
         }
     }
 
-    pub async fn emit_status(&self, app: &AppHandle) {
-        let dto = self.snapshot().await;
+    pub fn emit_status(&self, app: &AppHandle) {
+        let dto = self.snapshot();
         update_tray_tooltip(app, &dto);
         let _ = app.emit(EVENT_STATUS_UPDATE, dto);
     }
 
     pub async fn sleep_all_controllers(&self, app: &AppHandle) -> Result<(), String> {
         let transport = self.transport.lock().await.clone();
-        let sleep_cmd = build_sleep_command();
-        for side in [JoyConSide::Left, JoyConSide::Right] {
-            let connected = self.merger.lock().await.is_connected(side);
-            if connected {
-                let _ = transport.send_command(side, &sleep_cmd).await;
-                let _ = transport.disconnect(side).await;
-                self.merger.lock().await.mark_disconnected(side);
+
+        // Clear known_devices first so intentional sleep never triggers background auto-reconnect
+        if let Ok(mut known) = self.known_devices.lock() {
+            known.clear();
+        }
+
+        let sides_to_sleep: Vec<JoyConSide> = {
+            let merger = self.merger.lock().expect("merger mutex poisoned");
+            [JoyConSide::Left, JoyConSide::Right]
+                .into_iter()
+                .filter(|&side| merger.is_connected(side))
+                .collect()
+        };
+
+        // Turn off Player LEDs on all connected sides before closing GATT handles
+        let led_off = build_player_led_command(0x00);
+        for &side in &sides_to_sleep {
+            let _ = transport.send_command(side, &led_off).await;
+        }
+        if !sides_to_sleep.is_empty() {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+
+        // Disconnect both sides in parallel so both WinRT Close() calls fire simultaneously
+        let mut disconnect_handles = Vec::new();
+        for side in sides_to_sleep {
+            let t = Arc::clone(&transport);
+            disconnect_handles.push(tokio::spawn(async move {
+                let _ = t.disconnect(side).await;
+            }));
+            if let Ok(mut merger) = self.merger.lock() {
+                merger.mark_disconnected(side);
             }
         }
-        // Zero out virtual Xbox 360 state after sleeping both controllers
-        let zero_state = self.merger.lock().await.build_xinput_state();
-        if let Some(vigem) = self.vigem.lock().await.as_mut() {
-            let _ = vigem.update(&zero_state);
+        for h in disconnect_handles {
+            let _ = h.await;
         }
-        self.emit_status(app).await;
+
+        // Zero out virtual Xbox 360 state after sleeping both controllers
+        let zero_state = self
+            .merger
+            .lock()
+            .expect("merger mutex poisoned")
+            .build_xinput_state();
+        if let Ok(mut vigem_guard) = self.vigem.lock() {
+            if let Some(vigem) = vigem_guard.as_mut() {
+                let _ = vigem.update(&zero_state);
+            }
+        }
+        self.emit_status(app);
         Ok(())
+    }
+
+    async fn swap_transport(&self, app: &AppHandle, mode: TransportMode) {
+        if self.current_transport_mode() == mode {
+            return;
+        }
+
+        // Disconnect active controllers cleanly before swapping transport implementation
+        let old_transport = self.transport.lock().await.clone();
+        for side in [JoyConSide::Left, JoyConSide::Right] {
+            let _ = old_transport.disconnect(side).await;
+            if let Ok(mut merger) = self.merger.lock() {
+                merger.mark_disconnected(side);
+            }
+        }
+
+        let new_transport: Arc<dyn JoyConTransport> = match mode {
+            TransportMode::BleNative => Arc::new(WinRtBleTransport::new()),
+            TransportMode::WinusbDirect => Arc::new(WinUsbHciTransport::new()),
+        };
+
+        *self.transport.lock().await = Arc::clone(&new_transport);
+        self.transport_mode.store(mode.to_u8(), Ordering::Release);
+        self.set_last_error(None);
+
+        // Spawn listener on the new transport (requires Arc<SharedAppState> from caller)
+        let _ = app;
+    }
+}
+
+/// RAII guard ensuring `scanning` is always reset to `false` even on early return or panic.
+struct ScanGuard<'a>(&'a AtomicBool);
+
+impl Drop for ScanGuard<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
     }
 }
 
@@ -160,7 +267,36 @@ pub fn update_tray_tooltip(app: &AppHandle, status: &AppStatusDto) {
 
 #[tauri::command]
 pub async fn get_status(state: State<'_, Arc<SharedAppState>>) -> Result<AppStatusDto, String> {
-    Ok(state.snapshot().await)
+    Ok(state.snapshot())
+}
+
+#[tauri::command]
+pub async fn apply_preferences(
+    app: AppHandle,
+    state: State<'_, Arc<SharedAppState>>,
+    prefs: PreferencesDto,
+) -> Result<AppStatusDto, String> {
+    {
+        let mut merger = state.merger.lock().expect("merger mutex poisoned");
+        merger.set_layout(prefs.layout);
+        merger.set_deadzone(prefs.deadzone_percent);
+    }
+    state
+        .inactivity_minutes
+        .store(prefs.inactivity_minutes, Ordering::Relaxed);
+    state
+        .minimize_to_tray
+        .store(prefs.minimize_to_tray, Ordering::Relaxed);
+
+    if state.current_transport_mode() != prefs.transport_mode {
+        state.swap_transport(&app, prefs.transport_mode).await;
+        let active_transport = state.transport.lock().await.clone();
+        crate::spawn_transport_listener(app.clone(), Arc::clone(&state), active_transport);
+    }
+
+    let dto = state.snapshot();
+    state.emit_status(&app);
+    Ok(dto)
 }
 
 #[tauri::command]
@@ -168,39 +304,54 @@ pub async fn scan_and_connect(
     app: AppHandle,
     state: State<'_, Arc<SharedAppState>>,
 ) -> Result<AppStatusDto, String> {
+    if state
+        .scanning
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
     {
-        *state.scanning.lock().await = true;
-        *state.last_error.lock().await = None;
+        return Ok(state.snapshot());
     }
-    state.emit_status(&app).await;
+    let _guard = ScanGuard(&state.scanning);
+    state.set_last_error(None);
+    state.emit_status(&app);
 
     let transport = state.transport.lock().await.clone();
-    let scan_result = transport.scan(4500).await;
+    let scan_result = transport.scan(6000).await;
 
     match scan_result {
         Ok(devices) => {
             if devices.is_empty() {
-                *state.last_error.lock().await = Some(
+                state.set_last_error(Some(
                     "No Joy-Con 2 found. Hold the SYNC button on the rail until the LEDs flash."
                         .to_string(),
-                );
+                ));
             } else {
                 for dev in devices {
-                    state.known_devices.lock().await.insert(dev.side, dev.clone());
+                    let already_connected = state
+                        .merger
+                        .lock()
+                        .expect("merger mutex poisoned")
+                        .is_connected(dev.side);
+                    if already_connected {
+                        continue;
+                    }
+                    if let Ok(mut known) = state.known_devices.lock() {
+                        known.insert(dev.side, dev.clone());
+                    }
                     if let Err(err) = transport.connect(&dev).await {
-                        *state.last_error.lock().await = Some(err.to_string());
+                        state.set_last_error(Some(err.to_string()));
                     }
                 }
             }
         }
         Err(err) => {
-            *state.last_error.lock().await = Some(err.to_string());
+            state.set_last_error(Some(err.to_string()));
         }
     }
 
-    *state.scanning.lock().await = false;
-    let dto = state.snapshot().await;
-    state.emit_status(&app).await;
+    drop(_guard);
+    let dto = state.snapshot();
+    state.emit_status(&app);
     Ok(dto)
 }
 
@@ -210,13 +361,18 @@ pub async fn set_button_layout(
     state: State<'_, Arc<SharedAppState>>,
     layout: ButtonLayout,
 ) -> Result<AppStatusDto, String> {
-    state.merger.lock().await.set_layout(layout);
-    let xinput = state.merger.lock().await.build_xinput_state();
-    if let Some(vigem) = state.vigem.lock().await.as_mut() {
-        let _ = vigem.update(&xinput);
+    let xinput = {
+        let mut merger = state.merger.lock().expect("merger mutex poisoned");
+        merger.set_layout(layout);
+        merger.build_xinput_state()
+    };
+    if let Ok(mut vigem_guard) = state.vigem.lock() {
+        if let Some(vigem) = vigem_guard.as_mut() {
+            let _ = vigem.update(&xinput);
+        }
     }
-    let dto = state.snapshot().await;
-    state.emit_status(&app).await;
+    let dto = state.snapshot();
+    state.emit_status(&app);
     Ok(dto)
 }
 
@@ -226,9 +382,13 @@ pub async fn set_deadzone(
     state: State<'_, Arc<SharedAppState>>,
     deadzone_percent: f32,
 ) -> Result<AppStatusDto, String> {
-    state.merger.lock().await.set_deadzone(deadzone_percent);
-    let dto = state.snapshot().await;
-    state.emit_status(&app).await;
+    state
+        .merger
+        .lock()
+        .expect("merger mutex poisoned")
+        .set_deadzone(deadzone_percent);
+    let dto = state.snapshot();
+    state.emit_status(&app);
     Ok(dto)
 }
 
@@ -238,9 +398,9 @@ pub async fn set_inactivity_timeout(
     state: State<'_, Arc<SharedAppState>>,
     minutes: u32,
 ) -> Result<AppStatusDto, String> {
-    *state.inactivity_minutes.lock().await = minutes;
-    let dto = state.snapshot().await;
-    state.emit_status(&app).await;
+    state.inactivity_minutes.store(minutes, Ordering::Relaxed);
+    let dto = state.snapshot();
+    state.emit_status(&app);
     Ok(dto)
 }
 
@@ -250,9 +410,9 @@ pub async fn set_minimize_to_tray(
     state: State<'_, Arc<SharedAppState>>,
     enabled: bool,
 ) -> Result<AppStatusDto, String> {
-    *state.minimize_to_tray.lock().await = enabled;
-    let dto = state.snapshot().await;
-    state.emit_status(&app).await;
+    state.minimize_to_tray.store(enabled, Ordering::Relaxed);
+    let dto = state.snapshot();
+    state.emit_status(&app);
     Ok(dto)
 }
 
@@ -262,31 +422,16 @@ pub async fn set_transport_mode(
     state: State<'_, Arc<SharedAppState>>,
     mode: TransportMode,
 ) -> Result<AppStatusDto, String> {
-    let current = *state.transport_mode.lock().await;
-    if current == mode {
-        return Ok(state.snapshot().await);
+    if state.current_transport_mode() == mode {
+        return Ok(state.snapshot());
     }
 
-    // Disconnect active controllers cleanly before swapping transport implementation
-    let old_transport = state.transport.lock().await.clone();
-    for side in [JoyConSide::Left, JoyConSide::Right] {
-        let _ = old_transport.disconnect(side).await;
-        state.merger.lock().await.mark_disconnected(side);
-    }
-
-    let new_transport: Arc<dyn JoyConTransport> = match mode {
-        TransportMode::BleNative => Arc::new(WinRtBleTransport::new()),
-        TransportMode::WinusbDirect => Arc::new(WinUsbHciTransport::new()),
-    };
-
-    *state.transport.lock().await = Arc::clone(&new_transport);
-    *state.transport_mode.lock().await = mode;
-    *state.last_error.lock().await = None;
-
+    state.swap_transport(&app, mode).await;
+    let new_transport = state.transport.lock().await.clone();
     crate::spawn_transport_listener(app.clone(), Arc::clone(&state), new_transport);
 
-    let dto = state.snapshot().await;
-    state.emit_status(&app).await;
+    let dto = state.snapshot();
+    state.emit_status(&app);
     Ok(dto)
 }
 
@@ -296,12 +441,14 @@ pub async fn sleep_controllers(
     state: State<'_, Arc<SharedAppState>>,
 ) -> Result<AppStatusDto, String> {
     state.sleep_all_controllers(&app).await?;
-    Ok(state.snapshot().await)
+    Ok(state.snapshot())
 }
 
 #[tauri::command]
 pub async fn list_winusb_dongles() -> Result<Vec<WinUsbDongleInfo>, String> {
-    Ok(detect_winusb_dongles())
+    tokio::task::spawn_blocking(detect_winusb_dongles)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -309,20 +456,23 @@ pub async fn recheck_vigem(
     app: AppHandle,
     state: State<'_, Arc<SharedAppState>>,
 ) -> Result<AppStatusDto, String> {
-    let mut vigem_guard = state.vigem.lock().await;
-    if vigem_guard.is_none() {
-        match VirtualXbox360::connect() {
-            Ok(v) => {
-                *vigem_guard = Some(v);
-                *state.vigem_installed.lock().await = true;
-            }
-            Err(_) => {
-                *state.vigem_installed.lock().await = VirtualXbox360::check_driver_installed();
+    {
+        let mut vigem_guard = state.vigem.lock().expect("vigem mutex poisoned");
+        if vigem_guard.is_none() {
+            match VirtualXbox360::connect() {
+                Ok(v) => {
+                    *vigem_guard = Some(v);
+                    state.vigem_installed.store(true, Ordering::Relaxed);
+                }
+                Err(_) => {
+                    state
+                        .vigem_installed
+                        .store(VirtualXbox360::check_driver_installed(), Ordering::Relaxed);
+                }
             }
         }
     }
-    drop(vigem_guard);
-    let dto = state.snapshot().await;
-    state.emit_status(&app).await;
+    let dto = state.snapshot();
+    state.emit_status(&app);
     Ok(dto)
 }

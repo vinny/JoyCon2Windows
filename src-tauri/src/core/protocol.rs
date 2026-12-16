@@ -5,12 +5,16 @@ use uuid::Uuid;
 /// Primary proprietary GATT service UUID for Nintendo Switch 2 Joy-Con 2 controllers.
 pub const JOYCON2_SERVICE_UUID_STR: &str = "ab7de9be-89fe-49ad-828f-118f09df7fd0";
 /// Output / Subcommand characteristic UUID (Write Without Response).
-pub const JOYCON2_OUTPUT_UUID_STR: &str = "ab7de9be-89fe-49ad-828f-118f09df7fd1";
+pub const JOYCON2_OUTPUT_UUID_STR: &str = "649d4ac9-8eb7-4e6c-af44-1ea54fe5f005";
+/// Command Response characteristic UUID (Notify).
+pub const JOYCON2_CMD_RESPONSE_UUID_STR: &str = "c765a961-d9d8-4d36-a20a-5315b111836a";
 /// Input Report characteristic UUID (Read, Notify).
 pub const JOYCON2_INPUT_UUID_STR: &str = "ab7de9be-89fe-49ad-828f-118f09df7fd2";
 
 pub const JOYCON2_SERVICE_UUID: Uuid = Uuid::from_u128(0xab7de9be_89fe_49ad_828f_118f09df7fd0);
-pub const JOYCON2_OUTPUT_UUID: Uuid = Uuid::from_u128(0xab7de9be_89fe_49ad_828f_118f09df7fd1);
+pub const JOYCON2_OUTPUT_UUID: Uuid = Uuid::from_u128(0x649d4ac9_8eb7_4e6c_af44_1ea54fe5f005);
+pub const JOYCON2_CMD_RESPONSE_UUID: Uuid =
+    Uuid::from_u128(0xc765a961_d9d8_4d36_a20a_5315b111836a);
 pub const JOYCON2_INPUT_UUID: Uuid = Uuid::from_u128(0xab7de9be_89fe_49ad_828f_118f09df7fd2);
 
 /// Nintendo Co., Ltd. Bluetooth SIG Company Identifier (0x0553).
@@ -32,7 +36,8 @@ pub const DEFAULT_FEATURE_MASK: u8 = FEATURE_BUTTONS | FEATURE_ANALOG_STICKS | F
 const CMD_HEADER_MAGIC: u8 = 0x91;
 const TRANSPORT_BLE: u8 = 0x01;
 const CMD_SET_FEATURES: u8 = 0x0C;
-const SUBCMD_ENABLE_FEATURES: u8 = 0x02;
+const SUBCMD_SET_FEATURE_MASK: u8 = 0x02;
+const SUBCMD_ACTIVATE_FEATURES: u8 = 0x04;
 const CMD_POWER: u8 = 0x01;
 const SUBCMD_SLEEP: u8 = 0x06;
 const CMD_PLAYER_LED: u8 = 0x09;
@@ -202,7 +207,7 @@ pub fn parse_input_report(data: &[u8]) -> Result<InputReport, ProtocolError> {
     }
 
     let rolling_counter = data[0];
-    let (battery_percent, is_charging) = parse_battery_byte(data[1]);
+    let (battery_percent, is_charging) = parse_battery_from_report(data);
     let buttons = RawButtons::from_bytes(data[4], data[5], data[6]);
     let left_stick = RawStick::unpack([data[10], data[11], data[12]]);
     let right_stick = RawStick::unpack([data[13], data[14], data[15]]);
@@ -217,19 +222,35 @@ pub fn parse_input_report(data: &[u8]) -> Result<InputReport, ProtocolError> {
     })
 }
 
-/// Decodes the Joy-Con battery status byte into `(percentage, is_charging)`.
-fn parse_battery_byte(raw: u8) -> (u8, bool) {
-    let is_charging = (raw & 0x10) != 0;
-    // Upper nibble carries battery level in steps (0..=8 in standard Switch HID/BLE reports).
-    let level = (raw >> 5) & 0x07;
-    let percent = match level {
-        0 => 5,
-        1 => 25,
-        2 => 50,
-        3 => 75,
-        4..=7 => 100,
-        _ => 100,
+/// Decodes Joy-Con 2 battery percentage from the 63-byte BLE input report.
+///
+/// In Switch 2 BLE input reports, bytes `[0..=3]` are a rolling packet counter,
+/// while battery voltage in millivolts (u16 LE) is reported at offset `30..=31` (or `31..=32`).
+fn parse_battery_from_report(data: &[u8]) -> (u8, bool) {
+    let mut voltage_mv: Option<u16> = None;
+
+    for offset in [30usize, 31usize] {
+        if data.len() >= offset + 2 {
+            let mv = u16::from_le_bytes([data[offset], data[offset + 1]]);
+            if (3000..=4350).contains(&mv) {
+                voltage_mv = Some(mv);
+                break;
+            }
+        }
+    }
+
+    let percent = match voltage_mv {
+        Some(mv) => {
+            // Li-ion cell curve approximation: 3300 mV (~0%) to 4150 mV (~100%)
+            let clamped = mv.clamp(3300, 4150);
+            let raw_pct = ((u32::from(clamped - 3300) * 100) / (4150 - 3300)) as u8;
+            // Round to nearest 5% to prevent 1-2% voltage jitter on the bar
+            ((raw_pct + 2) / 5 * 5).min(100)
+        }
+        None => 100,
     };
+
+    let is_charging = voltage_mv.is_some_and(|mv| mv >= 4200);
     (percent, is_charging)
 }
 
@@ -249,7 +270,7 @@ pub fn build_subcommand(command: u8, subcommand: u8, data: &[u8]) -> Vec<u8> {
     packet
 }
 
-/// Builds the feature activation subcommand.
+/// Builds the feature mask configuration subcommand (`0C 91 01 02 00 04 00 00 <mask> 00 00 00`).
 /// Enables buttons (`0x01`), analog sticks (`0x02`), and optionally rumble (`0x20`).
 /// Keeps IMU (`0x04`) and optical mouse (`0x10`) disabled.
 pub fn build_enable_features_command(enable_rumble: bool) -> Vec<u8> {
@@ -257,12 +278,26 @@ pub fn build_enable_features_command(enable_rumble: bool) -> Vec<u8> {
     if enable_rumble {
         mask |= FEATURE_RUMBLE;
     }
-    build_subcommand(CMD_SET_FEATURES, SUBCMD_ENABLE_FEATURES, &[mask])
+    build_subcommand(CMD_SET_FEATURES, SUBCMD_SET_FEATURE_MASK, &[mask, 0x00, 0x00, 0x00])
 }
 
-/// Builds the subcommand that sets the player indicator LEDs (bitmask `0x01..=0x0F`).
+/// Builds the feature activation commit subcommand (`0C 91 01 04 00 04 00 00 <mask> 00 00 00`).
+pub fn build_activate_features_command(enable_rumble: bool) -> Vec<u8> {
+    let mut mask = FEATURE_BUTTONS | FEATURE_ANALOG_STICKS;
+    if enable_rumble {
+        mask |= FEATURE_RUMBLE;
+    }
+    build_subcommand(CMD_SET_FEATURES, SUBCMD_ACTIVATE_FEATURES, &[mask, 0x00, 0x00, 0x00])
+}
+
+/// Builds the subcommand that sets the player indicator LEDs (`09 91 01 07 00 08 00 00 <mask> 00..`).
+/// Setting the player LEDs also completes the Joy-Con 2 pairing state so it stops flashing and stays connected.
 pub fn build_player_led_command(led_mask: u8) -> Vec<u8> {
-    build_subcommand(CMD_PLAYER_LED, SUBCMD_SET_LED, &[led_mask & 0x0F])
+    build_subcommand(
+        CMD_PLAYER_LED,
+        SUBCMD_SET_LED,
+        &[led_mask & 0x0F, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00],
+    )
 }
 
 /// Builds the subcommand that puts the Joy-Con 2 into low-power Sleep mode.
@@ -303,7 +338,7 @@ mod tests {
     fn parses_63_byte_input_report() {
         let mut raw = [0u8; RAW_INPUT_REPORT_LEN];
         raw[0] = 42;
-        raw[1] = 0b0110_0000; // level 3 -> 75%, not charging
+        raw[30..32].copy_from_slice(&3938u16.to_le_bytes()); // ~75% Li-ion voltage
         raw[4] = 0x01 | 0x08 | 0x80; // Y, A, ZR
         raw[5] = 0x02 | 0x04 | 0x40; // Plus, R-Stick, C button
         raw[6] = 0x02 | 0x40 | 0x80; // Up, L, ZL
@@ -345,13 +380,22 @@ mod tests {
         let feat = build_enable_features_command(true);
         assert_eq!(
             feat,
-            vec![0x0C, 0x91, 0x01, 0x02, 0x00, 0x01, 0x00, 0x00, 0x23]
+            vec![0x0C, 0x91, 0x01, 0x02, 0x00, 0x04, 0x00, 0x00, 0x23, 0x00, 0x00, 0x00]
         );
 
-        let feat_no_rumble = build_enable_features_command(false);
+        let act = build_activate_features_command(true);
         assert_eq!(
-            feat_no_rumble,
-            vec![0x0C, 0x91, 0x01, 0x02, 0x00, 0x01, 0x00, 0x00, 0x03]
+            act,
+            vec![0x0C, 0x91, 0x01, 0x04, 0x00, 0x04, 0x00, 0x00, 0x23, 0x00, 0x00, 0x00]
+        );
+
+        let led = build_player_led_command(0x01);
+        assert_eq!(
+            led,
+            vec![
+                0x09, 0x91, 0x01, 0x07, 0x00, 0x08, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00,
+                0x00, 0x00, 0x00
+            ]
         );
 
         let sleep = build_sleep_command();

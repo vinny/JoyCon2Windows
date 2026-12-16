@@ -255,10 +255,11 @@ impl WinUsbHciTransport {
     /// Dispatches an incoming ACL packet from the USB bulk-IN reader into the shared event bus.
     pub fn forward_acl_packet(&self, side: JoyConSide, acl: &[u8]) {
         if let Some((_conn_handle, _att_handle, payload)) = parse_acl_att_notification(acl) {
-            let _ = self.events_tx.send(TransportEvent::Packet(TransportPacket {
-                side,
-                raw: payload,
-            }));
+            let _ = self
+                .events_tx
+                .send(TransportEvent::Packet(TransportPacket::from_slice(
+                    side, &payload,
+                )));
         }
     }
 }
@@ -435,6 +436,7 @@ fn parse_le_advertising_report(event: &[u8]) -> Option<DiscoveredDevice> {
     Some(DiscoveredDevice {
         address: addr,
         address_formatted: DiscoveredDevice::format_ble_address(addr),
+        address_is_random: event[5] == 0x01,
         name,
         side,
         rssi,

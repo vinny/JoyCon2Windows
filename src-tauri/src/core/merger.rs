@@ -76,11 +76,16 @@ impl Default for ControllerMerger {
 
 impl ControllerMerger {
     pub fn new(layout: ButtonLayout, deadzone_percent: f32) -> Self {
+        let safe_dz = if deadzone_percent.is_finite() {
+            deadzone_percent.clamp(0.0, 20.0)
+        } else {
+            8.0
+        };
         Self {
             left: SideState::default(),
             right: SideState::default(),
             layout,
-            deadzone_percent: deadzone_percent.clamp(0.0, 20.0),
+            deadzone_percent: safe_dz,
             last_activity: Instant::now(),
         }
     }
@@ -94,7 +99,9 @@ impl ControllerMerger {
     }
 
     pub fn set_deadzone(&mut self, deadzone_percent: f32) {
-        self.deadzone_percent = deadzone_percent.clamp(0.0, 20.0);
+        if deadzone_percent.is_finite() {
+            self.deadzone_percent = deadzone_percent.clamp(0.0, 20.0);
+        }
     }
 
     pub fn deadzone(&self) -> f32 {

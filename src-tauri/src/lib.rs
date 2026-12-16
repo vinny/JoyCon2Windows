@@ -2,6 +2,7 @@ pub mod commands;
 pub mod core;
 pub mod transport;
 
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -9,8 +10,10 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, WindowEvent};
 use tauri_plugin_autostart::MacosLauncher;
+use tokio::sync::broadcast::error::RecvError;
 
 use crate::commands::SharedAppState;
+use crate::core::merger::XInputState;
 use crate::core::protocol::{parse_input_report, JoyConSide};
 use crate::transport::{JoyConTransport, TransportEvent};
 
@@ -28,23 +31,39 @@ pub fn spawn_transport_listener(
         let mut last_ui_emit = Instant::now();
         let mut last_battery_left: Option<u8> = None;
         let mut last_battery_right: Option<u8> = None;
+        let mut last_xinput: Option<XInputState> = None;
 
-        while let Ok(event) = rx.recv().await {
+        loop {
+            let event = match rx.recv().await {
+                Ok(ev) => ev,
+                Err(RecvError::Lagged(skipped)) => {
+                    log::warn!("Transport event stream lagged by {skipped} packets; continuing");
+                    continue;
+                }
+                Err(RecvError::Closed) => break,
+            };
+
             // Stop listening if the user switched to a different transport mode
-            if *state.transport_mode.lock().await != active_mode {
+            if state.current_transport_mode() != active_mode {
                 break;
             }
 
             match event {
                 TransportEvent::Packet(pkt) => {
-                    if let Ok(report) = parse_input_report(&pkt.raw) {
+                    if let Ok(report) = parse_input_report(pkt.as_slice()) {
                         let xinput = {
-                            let mut merger = state.merger.lock().await;
+                            let mut merger = state.merger.lock().expect("merger mutex poisoned");
                             merger.update_report(pkt.side, report)
                         };
 
-                        if let Some(vigem) = state.vigem.lock().await.as_mut() {
-                            let _ = vigem.update(&xinput);
+                        // Only issue a ViGEmBus driver IOCTL when controller state actually changed
+                        if last_xinput != Some(xinput) {
+                            last_xinput = Some(xinput);
+                            if let Ok(mut vigem_guard) = state.vigem.lock() {
+                                if let Some(vigem) = vigem_guard.as_mut() {
+                                    let _ = vigem.update(&xinput);
+                                }
+                            }
                         }
 
                         // Emit UI update only when battery changes or every 5 seconds max
@@ -63,45 +82,59 @@ pub fn spawn_transport_listener(
 
                         if battery_changed || last_ui_emit.elapsed() >= Duration::from_secs(5) {
                             last_ui_emit = Instant::now();
-                            state.emit_status(&app).await;
+                            state.emit_status(&app);
                         }
                     }
                 }
                 TransportEvent::Connected(side) => {
-                    state.merger.lock().await.mark_connected(side);
-                    state.emit_status(&app).await;
+                    if let Ok(mut merger) = state.merger.lock() {
+                        merger.mark_connected(side);
+                    }
+                    state.emit_status(&app);
                 }
                 TransportEvent::Disconnected(side) => {
                     // Resilient disconnect: zero only the dropped side without tearing down Xbox 360 target
                     let xinput = {
-                        let mut merger = state.merger.lock().await;
+                        let mut merger = state.merger.lock().expect("merger mutex poisoned");
                         merger.mark_disconnected(side);
                         merger.build_xinput_state()
                     };
-                    if let Some(vigem) = state.vigem.lock().await.as_mut() {
-                        let _ = vigem.update(&xinput);
+                    last_xinput = Some(xinput);
+                    if let Ok(mut vigem_guard) = state.vigem.lock() {
+                        if let Some(vigem) = vigem_guard.as_mut() {
+                            let _ = vigem.update(&xinput);
+                        }
                     }
-                    state.emit_status(&app).await;
+                    state.emit_status(&app);
 
                     // Attempt a non-blocking single-side reconnect in the background
                     let reconnect_state = Arc::clone(&state);
                     let reconnect_transport = Arc::clone(&transport);
                     tauri::async_runtime::spawn(async move {
                         tokio::time::sleep(Duration::from_secs(2)).await;
-                        if *reconnect_state.transport_mode.lock().await != active_mode {
+                        if reconnect_state.current_transport_mode() != active_mode {
                             return;
                         }
-                        let maybe_device = reconnect_state.known_devices.lock().await.get(&side).cloned();
+                        let maybe_device = reconnect_state
+                            .known_devices
+                            .lock()
+                            .ok()
+                            .and_then(|known| known.get(&side).cloned());
                         if let Some(device) = maybe_device {
-                            if !reconnect_state.merger.lock().await.is_connected(side) {
+                            let is_connected = reconnect_state
+                                .merger
+                                .lock()
+                                .map(|m| m.is_connected(side))
+                                .unwrap_or(false);
+                            if !is_connected {
                                 let _ = reconnect_transport.connect(&device).await;
                             }
                         }
                     });
                 }
                 TransportEvent::Error(msg) => {
-                    *state.last_error.lock().await = Some(msg);
-                    state.emit_status(&app).await;
+                    state.set_last_error(Some(msg));
+                    state.emit_status(&app);
                 }
             }
         }
@@ -113,12 +146,12 @@ fn spawn_inactivity_monitor(app: AppHandle, state: Arc<SharedAppState>) {
         let mut interval = tokio::time::interval(Duration::from_secs(30));
         loop {
             interval.tick().await;
-            let timeout_mins = *state.inactivity_minutes.lock().await;
+            let timeout_mins = state.inactivity_minutes.load(Ordering::Relaxed);
             if timeout_mins == 0 {
                 continue;
             }
             let (any_connected, idle_for) = {
-                let merger = state.merger.lock().await;
+                let merger = state.merger.lock().expect("merger mutex poisoned");
                 let any = merger.is_connected(JoyConSide::Left)
                     || merger.is_connected(JoyConSide::Right);
                 (any, merger.last_activity().elapsed())
@@ -154,7 +187,12 @@ fn setup_system_tray(app: &tauri::App) -> tauri::Result<()> {
                 });
             }
             "quit" => {
-                app.exit(0);
+                let state = app.state::<Arc<SharedAppState>>().inner().clone();
+                let handle = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    let _ = state.sleep_all_controllers(&handle).await;
+                    handle.exit(0);
+                });
             }
             _ => {}
         })
@@ -188,6 +226,12 @@ pub fn run() {
     let shared_state = Arc::new(SharedAppState::new());
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        }))
         .plugin(tauri_plugin_autostart::init(
             MacosLauncher::LaunchAgent,
             Some(vec!["--minimized"]),
@@ -197,6 +241,13 @@ pub fn run() {
         .manage(Arc::clone(&shared_state))
         .setup(move |app| {
             setup_system_tray(app)?;
+
+            // Honor --minimized launch argument from Windows autostart
+            if std::env::args().any(|arg| arg == "--minimized") {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.hide();
+                }
+            }
 
             let app_handle = app.handle().clone();
             let state_for_listener = Arc::clone(&shared_state);
@@ -216,9 +267,7 @@ pub fn run() {
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 let state = window.state::<Arc<SharedAppState>>();
-                let should_minimize =
-                    tauri::async_runtime::block_on(async { *state.minimize_to_tray.lock().await });
-                if should_minimize {
+                if state.minimize_to_tray.load(Ordering::Relaxed) {
                     api.prevent_close();
                     let _ = window.hide();
                 }
@@ -226,6 +275,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_status,
+            commands::apply_preferences,
             commands::scan_and_connect,
             commands::set_button_layout,
             commands::set_deadzone,
