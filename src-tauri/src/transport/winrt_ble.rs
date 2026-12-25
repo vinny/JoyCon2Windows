@@ -177,7 +177,9 @@ impl JoyConTransport for WinRtBleTransport {
                 }
 
                 let side = JoyConSide::from_name(&local_name).or(mfg_side_hint);
-                if matches_service || (matches_nintendo_mfg && side.is_some()) || side.is_some() {
+                // Require Nintendo manufacturer ID (0x0553) or Joy-Con 2 GATT service UUID
+                // rather than trusting an arbitrary spoofed LocalName alone.
+                if (matches_service || matches_nintendo_mfg) && side.is_some() {
                     if let Some(side) = side {
                         let display_name = if local_name.is_empty() {
                             match side {

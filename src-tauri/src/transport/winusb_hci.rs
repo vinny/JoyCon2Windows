@@ -546,19 +546,20 @@ impl WinUsbHciTransport {
                 break;
             };
 
-            for (val_handle, uuid) in chars {
-                log::debug!(
-                    "[WINUSB GATT] handle=0x{:04X} uuid={}",
-                    val_handle,
-                    uuid
-                );
-                if uuid == JOYCON2_INPUT_UUID {
+            for (val_handle, char_uuid) in chars {
+                if char_uuid == JOYCON2_INPUT_UUID {
+                    log::debug!("[WINUSB GATT] matched input handle=0x{:04X}", val_handle);
                     input_handle = Some(val_handle);
-                } else if uuid == JOYCON2_OUTPUT_UUID {
+                } else if char_uuid == JOYCON2_OUTPUT_UUID {
+                    log::debug!("[WINUSB GATT] matched output handle=0x{:04X}", val_handle);
                     output_handle = Some(val_handle);
-                } else if uuid == JOYCON2_CMD_RESPONSE_UUID {
+                } else if char_uuid == JOYCON2_CMD_RESPONSE_UUID {
+                    log::debug!("[WINUSB GATT] matched cmd_resp handle=0x{:04X}", val_handle);
                     cmd_resp_handle = Some(val_handle);
-                } else if uuid == JOYCON2_RUMBLE_UUID || uuid == JOYCON2_RUMBLE_RIGHT_UUID {
+                } else if char_uuid == JOYCON2_RUMBLE_UUID
+                    || char_uuid == JOYCON2_RUMBLE_RIGHT_UUID
+                {
+                    log::debug!("[WINUSB GATT] matched rumble handle=0x{:04X}", val_handle);
                     rumble_handle = Some(val_handle);
                 }
             }

@@ -9,6 +9,15 @@ export interface SideStatus {
   address: string | null;
 }
 
+export interface DiscoveredDevice {
+  address: number;
+  address_formatted: string;
+  address_is_random: boolean;
+  name: string;
+  side: "left" | "right";
+  rssi: number;
+}
+
 export interface AppStatus {
   left: SideStatus;
   right: SideStatus;
@@ -23,6 +32,8 @@ export interface AppStatus {
   vigem_download_url: string;
   scanning: boolean;
   last_error: string | null;
+  trusted_addresses: string[];
+  pending_devices: DiscoveredDevice[];
 }
 
 export interface WinUsbDongleInfo {
@@ -42,4 +53,5 @@ export interface PersistedPrefs {
   inactivity_minutes: number;
   minimize_to_tray: boolean;
   rumble_enabled: boolean;
+  trusted_addresses: string[];
 }

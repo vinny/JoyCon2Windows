@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 
@@ -38,6 +38,8 @@ pub struct AppStatusDto {
     pub vigem_download_url: String,
     pub scanning: bool,
     pub last_error: Option<String>,
+    pub trusted_addresses: Vec<String>,
+    pub pending_devices: Vec<DiscoveredDevice>,
 }
 
 fn default_true() -> bool {
@@ -53,6 +55,8 @@ pub struct PreferencesDto {
     pub minimize_to_tray: bool,
     #[serde(default = "default_true")]
     pub rumble_enabled: bool,
+    #[serde(default)]
+    pub trusted_addresses: Vec<String>,
 }
 
 pub struct SharedAppState {
@@ -62,6 +66,8 @@ pub struct SharedAppState {
     pub transport: AsyncMutex<Arc<dyn JoyConTransport>>,
     pub transport_mode: AtomicU8,
     pub known_devices: StdMutex<HashMap<JoyConSide, DiscoveredDevice>>,
+    pub trusted_addresses: StdMutex<HashSet<String>>,
+    pub pending_devices: StdMutex<Vec<DiscoveredDevice>>,
     pub inactivity_minutes: AtomicU32,
     pub minimize_to_tray: AtomicBool,
     pub rumble_enabled: AtomicBool,
@@ -87,6 +93,8 @@ impl SharedAppState {
             transport: AsyncMutex::new(transport),
             transport_mode: AtomicU8::new(TransportMode::BleNative.to_u8()),
             known_devices: StdMutex::new(HashMap::new()),
+            trusted_addresses: StdMutex::new(HashSet::new()),
+            pending_devices: StdMutex::new(Vec::new()),
             inactivity_minutes: AtomicU32::new(15),
             minimize_to_tray: AtomicBool::new(true),
             rumble_enabled: AtomicBool::new(true),
@@ -95,6 +103,21 @@ impl SharedAppState {
             last_error: StdMutex::new(None),
         };
         (state, rumble_rx)
+    }
+
+    pub fn is_address_trusted(&self, address_formatted: &str) -> bool {
+        let normalized = address_formatted.to_ascii_uppercase();
+        self.trusted_addresses
+            .lock()
+            .map(|set| set.contains(&normalized))
+            .unwrap_or(false)
+    }
+
+    pub fn trust_address(&self, address_formatted: &str) {
+        let normalized = address_formatted.to_ascii_uppercase();
+        if let Ok(mut set) = self.trusted_addresses.lock() {
+            set.insert(normalized);
+        }
     }
 
     pub fn current_transport_mode(&self) -> TransportMode {
@@ -131,6 +154,19 @@ impl SharedAppState {
             })
             .unwrap_or((None, None));
 
+        let mut trusted_addresses: Vec<String> = self
+            .trusted_addresses
+            .lock()
+            .map(|set| set.iter().cloned().collect())
+            .unwrap_or_default();
+        trusted_addresses.sort();
+
+        let pending_devices = self
+            .pending_devices
+            .lock()
+            .map(|list| list.clone())
+            .unwrap_or_default();
+
         let merger = self.merger.lock().expect("merger mutex poisoned");
         AppStatusDto {
             left: SideStatusDto {
@@ -156,6 +192,8 @@ impl SharedAppState {
             vigem_download_url: VIGEMBUS_DOWNLOAD_URL.to_string(),
             scanning,
             last_error,
+            trusted_addresses,
+            pending_devices,
         }
     }
 
@@ -299,6 +337,15 @@ pub async fn apply_preferences(
     state
         .rumble_enabled
         .store(prefs.rumble_enabled, Ordering::Relaxed);
+    if let Ok(mut trusted) = state.trusted_addresses.lock() {
+        trusted.clear();
+        for addr in prefs.trusted_addresses {
+            let trimmed = addr.trim();
+            if !trimmed.is_empty() {
+                trusted.insert(trimmed.to_ascii_uppercase());
+            }
+        }
+    }
 
     let target_mode = if prefs.transport_mode == TransportMode::WinusbDirect {
         let has_compatible_ready = tokio::task::spawn_blocking(detect_winusb_dongles)
@@ -340,6 +387,9 @@ pub async fn scan_and_connect(
     }
     let _guard = ScanGuard(&state.scanning);
     state.set_last_error(None);
+    if let Ok(mut pending) = state.pending_devices.lock() {
+        pending.clear();
+    }
     state.emit_status(&app);
 
     let transport = state.transport.lock().await.clone();
@@ -353,6 +403,7 @@ pub async fn scan_and_connect(
                         .to_string(),
                 ));
             } else {
+                let mut unapproved = Vec::new();
                 for dev in devices {
                     let already_connected = state
                         .merger
@@ -362,11 +413,23 @@ pub async fn scan_and_connect(
                     if already_connected {
                         continue;
                     }
-                    if let Ok(mut known) = state.known_devices.lock() {
-                        known.insert(dev.side, dev.clone());
+                    // Only auto-connect to previously user-approved (trusted) BLE addresses.
+                    // New or unknown devices require explicit user confirmation (TOFU) before
+                    // any BLE connection or XInput forwarding is permitted.
+                    if state.is_address_trusted(&dev.address_formatted) {
+                        if let Ok(mut known) = state.known_devices.lock() {
+                            known.insert(dev.side, dev.clone());
+                        }
+                        if let Err(err) = transport.connect(&dev).await {
+                            state.set_last_error(Some(err.to_string()));
+                        }
+                    } else {
+                        unapproved.push(dev);
                     }
-                    if let Err(err) = transport.connect(&dev).await {
-                        state.set_last_error(Some(err.to_string()));
+                }
+                if !unapproved.is_empty() {
+                    if let Ok(mut pending) = state.pending_devices.lock() {
+                        *pending = unapproved;
                     }
                 }
             }
@@ -377,6 +440,73 @@ pub async fn scan_and_connect(
     }
 
     drop(_guard);
+    let dto = state.snapshot();
+    state.emit_status(&app);
+    Ok(dto)
+}
+
+#[tauri::command]
+pub async fn approve_pending_device(
+    app: AppHandle,
+    state: State<'_, Arc<SharedAppState>>,
+    address: String,
+) -> Result<AppStatusDto, String> {
+    let normalized = address.trim().to_ascii_uppercase();
+    let maybe_dev = {
+        let mut pending = state
+            .pending_devices
+            .lock()
+            .map_err(|_| "pending_devices mutex poisoned".to_string())?;
+        pending
+            .iter()
+            .position(|d| d.address_formatted.eq_ignore_ascii_case(&normalized))
+            .map(|pos| pending.remove(pos))
+    };
+
+    let Some(dev) = maybe_dev else {
+        return Err("Selected controller is no longer pending approval. Scan again.".to_string());
+    };
+
+    state.trust_address(&dev.address_formatted);
+    if let Ok(mut known) = state.known_devices.lock() {
+        known.insert(dev.side, dev.clone());
+    }
+    state.set_last_error(None);
+
+    let transport = state.transport.lock().await.clone();
+    if let Err(err) = transport.connect(&dev).await {
+        state.set_last_error(Some(err.to_string()));
+    }
+
+    let dto = state.snapshot();
+    state.emit_status(&app);
+    Ok(dto)
+}
+
+#[tauri::command]
+pub async fn dismiss_pending_devices(
+    app: AppHandle,
+    state: State<'_, Arc<SharedAppState>>,
+) -> Result<AppStatusDto, String> {
+    if let Ok(mut pending) = state.pending_devices.lock() {
+        pending.clear();
+    }
+    let dto = state.snapshot();
+    state.emit_status(&app);
+    Ok(dto)
+}
+
+#[tauri::command]
+pub async fn forget_trusted_devices(
+    app: AppHandle,
+    state: State<'_, Arc<SharedAppState>>,
+) -> Result<AppStatusDto, String> {
+    if let Ok(mut trusted) = state.trusted_addresses.lock() {
+        trusted.clear();
+    }
+    if let Ok(mut known) = state.known_devices.lock() {
+        known.clear();
+    }
     let dto = state.snapshot();
     state.emit_status(&app);
     Ok(dto)
@@ -632,4 +762,20 @@ pub async fn recheck_vigem(
     let dto = state.snapshot();
     state.emit_status(&app);
     Ok(dto)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn trust_list_blocks_unknown_and_normalizes_approved_addresses() {
+        let (state, _rx) = SharedAppState::new();
+        assert!(!state.is_address_trusted("3c:a9:ab:c6:b5:75"));
+
+        state.trust_address("3c:a9:ab:c6:b5:75");
+        assert!(state.is_address_trusted("3C:A9:AB:C6:B5:75"));
+        assert!(state.is_address_trusted("3c:a9:ab:c6:b5:75"));
+        assert!(!state.is_address_trusted("AA:BB:CC:DD:EE:FF"));
+    }
 }

@@ -123,12 +123,14 @@ pub fn spawn_transport_listener(
                             .ok()
                             .and_then(|known| known.get(&side).cloned());
                         if let Some(device) = maybe_device {
+                            let is_trusted =
+                                reconnect_state.is_address_trusted(&device.address_formatted);
                             let is_connected = reconnect_state
                                 .merger
                                 .lock()
                                 .map(|m| m.is_connected(side))
                                 .unwrap_or(false);
-                            if !is_connected {
+                            if is_trusted && !is_connected {
                                 let _ = reconnect_transport.connect(&device).await;
                             }
                         }
@@ -341,6 +343,9 @@ pub fn run() {
             commands::get_status,
             commands::apply_preferences,
             commands::scan_and_connect,
+            commands::approve_pending_device,
+            commands::dismiss_pending_devices,
+            commands::forget_trusted_devices,
             commands::set_button_layout,
             commands::set_deadzone,
             commands::set_inactivity_timeout,

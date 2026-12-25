@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.11] - 2026-12-25
+
+### Security
+- Added Trust-On-First-Use (TOFU) BLE controller approval (`approve_pending_device`, `dismiss_pending_devices`, `forget_trusted_devices`): newly discovered Joy-Con 2 controllers now require explicit user confirmation (**Trust & Connect**) before connecting and forwarding XInput, while previously trusted addresses reconnect automatically.
+- Tightened WinRT BLE discovery to require Nintendo Company ID (`0x0553`) or the Joy-Con 2 GATT service UUID instead of trusting arbitrary device names alone.
+- Removed cleartext GATT UUID logging from `winusb_hci.rs` (CodeQL `rust/cleartext-logging`).
+- Restricted `.github/workflows/ci.yml` `GITHUB_TOKEN` scope with explicit `permissions: contents: read` (CodeQL `actions/missing-workflow-permissions`).
+
 ## [0.0.10] - 2026-12-16
 
 ### Changed

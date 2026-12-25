@@ -10,6 +10,7 @@ import {
   ExternalLink,
   RefreshCw,
   RotateCcw,
+  ShieldCheck,
   Sliders,
   Usb,
   Vibrate,
@@ -29,6 +30,7 @@ interface SettingsDrawerProps {
   onChangeTransport: (mode: TransportMode) => void;
   onChangeDeadzone: (value: number) => void;
   onChangeInactivity: (minutes: number) => void;
+  onForgetTrusted: () => void;
 }
 
 const INACTIVITY_OPTIONS = [
@@ -50,6 +52,7 @@ export function SettingsDrawer({
   onChangeTransport,
   onChangeDeadzone,
   onChangeInactivity,
+  onForgetTrusted,
 }: SettingsDrawerProps) {
   const [dongles, setDongles] = useState<WinUsbDongleInfo[]>([]);
   const [checkingDongles, setCheckingDongles] = useState(false);
@@ -200,6 +203,24 @@ export function SettingsDrawer({
                   aria-label="Enable vibration"
                 />
               </div>
+            </div>
+
+            <div className="flex items-center justify-between rounded-md border border-[#242830] bg-[#17191d] px-3.5 py-2.5">
+              <div className="flex items-center gap-2 text-[13px] text-[#edeef0]">
+                <ShieldCheck className="h-3.5 w-3.5 text-[#9298a4]" />
+                <span>Trusted controllers</span>
+                <span className="font-mono-tech text-[11px] text-[#767c89]">
+                  ({status.trusted_addresses.length})
+                </span>
+              </div>
+              <button
+                type="button"
+                disabled={status.trusted_addresses.length === 0}
+                onClick={onForgetTrusted}
+                className="rounded border border-[#2f343f] bg-[#20242c] px-2 py-0.5 font-mono-tech text-[10px] text-[#c7cbd4] hover:bg-[#2a2f39] hover:text-[#edeef0] disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                Forget
+              </button>
             </div>
           </div>
 

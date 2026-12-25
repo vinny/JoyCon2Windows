@@ -20,6 +20,10 @@
 
 JoyCon2Windows connects a pair of Nintendo Switch 2 Joy-Con 2 controllers (Left and Right) to a Windows PC over **Bluetooth (BLE)** and combines them into a single virtual Xbox 360 (XInput) controller.
 
+<p align="center">
+  <img src="docs/joycon2windows-preview.png" alt="JoyCon2Windows interface preview" width="720" />
+</p>
+
 > [!NOTE]
 > This app focuses strictly on XInput gamepad emulation. Optical mouse mode, motion sensors (gyroscope, accelerometer, magnetometer), ESP32-S3 bridges, and DualShock/DualSense emulation are intentionally out of scope. If you need those features, check out these community projects:
 > - [Switch2Connect](https://github.com/TommyWabg/Switch2Connect) — Windows app with gyro/optical mouse support, Cemuhook UDP, and optional ESP32-S3 bridge
@@ -28,7 +32,7 @@ JoyCon2Windows connects a pair of Nintendo Switch 2 Joy-Con 2 controllers (Left 
 > - [joycon2-dongle](https://github.com/MukiEX/joycon2-dongle) — ESP32-S3 dongle firmware with optical mouse, DualShock 4, DualSense, and XInput modes
 
 > [!NOTE]
-> This is a personal hobby project built for my own use, created with AI assistance using Gemini Neon and reviewed by me. It is provided as-is with no warranty, and I take no responsibility for any issues or damage resulting from its use.
+> This is a personal hobby project built for my own use, created with AI assistance using Gemini Neon and Gemini Helium and reviewed by me. It is provided as-is with no warranty, and I take no responsibility for any issues or damage resulting from its use.
 
 ## Features
 

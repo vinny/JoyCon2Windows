@@ -10,6 +10,7 @@ import {
   Power,
   RefreshCw,
   Settings,
+  ShieldCheck,
   Usb,
 } from "lucide-react";
 import appIcon from "./assets/app-icon.png";
@@ -39,6 +40,8 @@ const INITIAL_STATUS: AppStatus = {
   vigem_download_url: "https://github.com/nefarius/ViGEmBus/releases/latest",
   scanning: false,
   last_error: null,
+  trusted_addresses: [],
+  pending_devices: [],
 };
 
 export function App() {
@@ -97,6 +100,35 @@ export function App() {
       setStatus(updated);
     } catch (err) {
       setStatus((prev) => ({ ...prev, scanning: false, last_error: String(err) }));
+    }
+  };
+
+  const handleApproveDevice = async (address: string) => {
+    try {
+      const updated = await invoke<AppStatus>("approve_pending_device", { address });
+      setStatus(updated);
+      await savePreferences({ trusted_addresses: updated.trusted_addresses });
+    } catch (err) {
+      setStatus((prev) => ({ ...prev, last_error: String(err) }));
+    }
+  };
+
+  const handleDismissPending = async () => {
+    try {
+      const updated = await invoke<AppStatus>("dismiss_pending_devices");
+      setStatus(updated);
+    } catch {
+      // Ignore outside Tauri
+    }
+  };
+
+  const handleForgetTrusted = async () => {
+    try {
+      const updated = await invoke<AppStatus>("forget_trusted_devices");
+      setStatus(updated);
+      await savePreferences({ trusted_addresses: [] });
+    } catch {
+      // Ignore outside Tauri
     }
   };
 
@@ -290,6 +322,47 @@ export function App() {
         {/* Centered Switch 2 Grip ("cachorro") dock with snap-in animation */}
         <SwitchGripDock left={status.left} right={status.right} />
 
+        {/* Explicit Trust-On-First-Use confirmation for newly discovered Joy-Con 2 controllers */}
+        {status.pending_devices.length > 0 && (
+          <div className="w-full max-w-[460px] space-y-2 rounded-md border border-[#22d3ee]/40 bg-[#17191d] px-3.5 py-2.5 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 font-medium text-[#edeef0]">
+                <ShieldCheck className="h-3.5 w-3.5 text-[#22d3ee]" />
+                <span>Confirm new Joy-Con 2</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => void handleDismissPending()}
+                className="text-[11px] text-[#8e94a0] hover:text-[#edeef0]"
+              >
+                Dismiss
+              </button>
+            </div>
+            <div className="space-y-1.5">
+              {status.pending_devices.map((dev) => (
+                <div
+                  key={dev.address_formatted}
+                  className="flex items-center justify-between gap-3 border-t border-[#242830] pt-1.5 first:border-t-0 first:pt-0"
+                >
+                  <div className="min-w-0">
+                    <span className="font-medium text-[#edeef0]">{dev.name}</span>
+                    <span className="ml-2 font-mono-tech text-[11px] text-[#8e94a0]">
+                      {dev.address_formatted} · {dev.rssi} dBm
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleApproveDevice(dev.address_formatted)}
+                    className="shrink-0 rounded bg-[#22d3ee] px-2.5 py-1 text-[11px] font-semibold text-[#111214] transition-colors hover:bg-[#67e8f9]"
+                  >
+                    Trust &amp; Connect
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* Centered Scan Controllers button BELOW the dock */}
         <button
           type="button"
@@ -371,6 +444,7 @@ export function App() {
         onChangeTransport={(mode) => void handleTransportChange(mode)}
         onChangeDeadzone={(val) => void handleDeadzoneChange(val)}
         onChangeInactivity={(mins) => void handleInactivityChange(mins)}
+        onForgetTrusted={() => void handleForgetTrusted()}
       />
     </div>
   );

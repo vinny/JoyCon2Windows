@@ -11,6 +11,7 @@ const DEFAULT_PREFS: PersistedPrefs = {
   inactivity_minutes: 15,
   minimize_to_tray: true,
   rumble_enabled: true,
+  trusted_addresses: [],
 };
 
 export async function loadPreferences(): Promise<PersistedPrefs> {
